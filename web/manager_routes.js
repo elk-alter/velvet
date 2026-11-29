@@ -191,7 +191,8 @@ async function renderLanSettings(){
    <section class="settingsSection">
     <div class="row"><h3>局域网已启用</h3><button type="button" id="lanStop">关闭访问</button></div>
     <div class="row"><a id="lanAddress" href="${esc(state.address)}" target="_blank" rel="noopener">${esc(state.address)}</a><button type="button" id="lanCopy">复制地址</button></div>
-    <p>让设备连接同一个专用网络，再打开地址或扫码。在客户端首次按系统指引信任证书，然后用管理员账号登录。</p>
+    <p>让设备连接同一个专用网络，再打开地址或扫码。在客户端首次按系统指引信任证书，然后登录。</p>
+    <p>${state.viewer_enabled?'管理员可管理完整片库。观看账号仅可浏览和播放所选媒体库。更改共享范围时，请关闭后重新开启。':'当前使用管理员账号访问，可管理完整片库。'}</p>
     ${state.fingerprint?`<a href="/api/lan/certificate" download="velvet-lan.cer">下载本次 HTTPS 信任证书</a>
      <p class="path">证书 SHA-256 ${esc(state.fingerprint)}</p><img class="lanQr" src="/api/lan/qr" alt="局域网连接地址二维码" width="144" height="144">
      ${state.expires?`<p class="muted">证书有效期至 ${esc(new Date(state.expires*1000).toLocaleString())}</p>`:''}`:''}
@@ -222,15 +223,37 @@ async function renderLanSettings(){
      <label>管理员账号 <input name="username" value="velvet" maxlength="64" autocomplete="username" required></label>
      <label>管理员密码 <input name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label>
     </div>
+    ${(state.libraries||[]).length?`
+    <label><input name="viewerEnabled" type="checkbox"> 添加只读观看账号</label>
+    <fieldset id="lanViewer" hidden disabled>
+     <legend>观看账号与共享库</legend>
+     <div class="row">
+      <label>观看账号 <input name="viewerName" value="viewer" maxlength="64" autocomplete="off" required></label>
+      <label>观看密码 <input name="viewerPassword" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label>
+     </div>
+     <div class="row">${state.libraries.map(root=>`<label title="${esc(root.path)}"><input type="checkbox" name="viewerRoot" value="${esc(root.path)}"> ${esc(root.name)}</label>`).join('')}</div>
+    </fieldset>`:''}
     <div class="row"><button type="submit" class="accent" ${canEnable?'':'disabled'}>启用 HTTPS 访问</button><button type="button" onclick="goManage('lan')">重新检查网络</button></div>
    </form>
    <p id="lanStatus" role="status"></p>
   </section>`);
- $('lanSetup').onsubmit=event=>{
+ const setup=$('lanSetup');
+ const viewerToggle=setup.elements.viewerEnabled;
+ if(viewerToggle)viewerToggle.onchange=()=>{
+  $('lanViewer').disabled=!viewerToggle.checked;
+  $('lanViewer').hidden=!viewerToggle.checked;
+ };
+ setup.onsubmit=event=>{
   event.preventDefault();
-  const fields=event.currentTarget.elements;
-  submitLanAccess(event.submitter,{action:'start-managed',address:fields.address.value,port:Number(fields.port.value),
-   username:fields.username.value,password:fields.password.value});
+  const fields=setup.elements;
+  const payload={action:'start-managed',address:fields.address.value,port:Number(fields.port.value),
+   username:fields.username.value,password:fields.password.value};
+  if(viewerToggle?.checked){
+   const roots=new FormData(setup).getAll('viewerRoot');
+   if(!roots.length){$('lanStatus').textContent='请至少选择一个共享库';fields.viewerRoot.length?fields.viewerRoot[0].focus():fields.viewerRoot.focus();return}
+   payload.viewer={username:fields.viewerName.value,password:fields.viewerPassword.value,roots};
+  }
+  submitLanAccess(event.submitter,payload);
  };
 }
 

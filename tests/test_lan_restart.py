@@ -34,6 +34,7 @@ class LanRestartTests(unittest.TestCase):
             origin = f'https://127.0.0.1:{lan}'
             state_file = data / 'lan' / 'listener.dat'
             credentials = {'username': 'fixture-owner', 'password': 'synthetic-restart-passphrase'}
+            viewer = {'username': 'fixture-viewer', 'password': 'synthetic-viewer-restart-passphrase'}
 
             def request(path, body=None, *, headers=None, tls=None):
                 method = 'GET' if body is None else 'POST'
@@ -83,8 +84,8 @@ class LanRestartTests(unittest.TestCase):
                 wait_for(shutdown_requested, process)
                 self.assertEqual(process.wait(timeout=15), 0)
 
-            def login(context):
-                status, headers, _ = request('/api/lan/session', urlencode(credentials), tls=context,
+            def login(context, account=credentials):
+                status, headers, _ = request('/api/lan/session', urlencode(account), tls=context,
                                              headers={'Content-Type': 'application/x-www-form-urlencoded', 'Origin': origin})
                 self.assertEqual(status, 303)
                 return {'Cookie': headers['Set-Cookie'].split(';', 1)[0]}
@@ -92,11 +93,17 @@ class LanRestartTests(unittest.TestCase):
             processes = []
             try:
                 service = boot()
+                media = data / 'sample-library'
+                media.mkdir()
+                response = admin('/api/libraries', {'path': str(media.resolve()), 'automation': 'off'})
+                self.assertEqual(response[0], 200, response[2])
                 self.assertEqual(admin('/api/lan/control', {'action': 'start-managed', 'address': '127.0.0.1',
-                                                            'port': lan, **credentials})[0], 200)
+                                                            'port': lan, **credentials,
+                                                            'viewer': {**viewer, 'roots': [str(media.resolve())]}})[0], 200)
                 authority = request('/api/lan/certificate')[2]
                 tls = ssl.create_default_context(cadata=authority)
                 original_cookie = login(tls)
+                original_viewer_cookie = login(tls, viewer)
                 stop(service)
                 self.assertTrue(state_file.is_file())
 
@@ -105,6 +112,10 @@ class LanRestartTests(unittest.TestCase):
                 self.assertEqual(request('/api/lan/certificate')[2], authority)
                 self.assertEqual(request('/api/context', tls=tls, headers=original_cookie)[0], 401)
                 self.assertEqual(request('/api/context', tls=tls, headers=login(tls))[0], 200)
+                self.assertEqual(request('/api/viewer/catalog', tls=tls, headers=original_viewer_cookie)[0], 401)
+                new_viewer_cookie = login(tls, viewer)
+                self.assertEqual(request('/api/viewer/catalog', tls=tls, headers=new_viewer_cookie)[0], 200)
+                self.assertEqual(request('/api/context', tls=tls, headers=new_viewer_cookie)[0], 404)
                 self.assertEqual(admin('/api/lan/control', {'action': 'stop'})[0], 200)
                 self.assertFalse(state_file.exists())
                 stop(service)

@@ -11,6 +11,7 @@ from velvet.local_media_access import (directory_roots,directory_page,local_dire
                                 server_media_location,server_media_status)
 from velvet.runtime_config import load_runtime, diagnostics
 from velvet.lan_runtime import LanRuntime
+from velvet.lan_viewer import ViewerCatalog
 RUNTIME=load_runtime(sys.argv[1:] if __name__=='__main__' else ())
 ROOT=Path(__file__).resolve().parent
 WEB=ROOT/'web'
@@ -32,6 +33,11 @@ UI_ASSETS={
  '/movie_detail_view.js':('movie_detail_view.js','text/javascript'),
  '/browse.css':('browse.css','text/css'),
  '/file_review.js':('file_review.js','text/javascript'),
+}
+VIEWER_ASSETS={
+ '/':('lan-viewer.html','text/html'),
+ '/lan-viewer.js':('lan-viewer.js','text/javascript'),
+ '/lan-viewer.css':('lan-viewer.css','text/css'),
 }
 NAS=os.environ.get('VELVET_SERVER','0')=='1'
 USER=os.environ.get('VELVET_USER','admin'); PASSWORD=os.environ.get('VELVET_PASSWORD','')
@@ -279,6 +285,7 @@ def cached_portrait(name):
 
 GOVERNANCE=CatalogGovernance(db,legacy_tag_configuration,LIBRARIES.filter_rows,classify,cached_portrait)
 BROWSE=LibraryQuery(db,CORE,LIBRARIES,DIRECTORY_POLICY,library_config,project=projection_presentation,write_guard=DB_MUTEX)
+VIEWER=ViewerCatalog(db,LIBRARIES,BROWSE)
 from velvet.movie_details import MovieDetails
 MOVIE_DETAILS=MovieDetails(BROWSE,REVIEW)
 
@@ -975,16 +982,16 @@ class Handler(BaseHTTPRequestHandler):
     fields=parse_qs(self.rfile.read(length).decode('utf-8'),strict_parsing=True,max_num_fields=2)
     if set(fields)!={'username','password'} or any(len(values)!=1 for values in fields.values()):
      raise ValueError('Invalid credentials')
-    token=sessions.sign_in(self.client_address[0],fields['username'][0],fields['password'][0])
+    token=self.server.sign_in(self.client_address[0],fields['username'][0],fields['password'][0])
    except (ValueError,UnicodeError):
     token=None
    if token:
-    sessions.revoke(self.headers.get('Cookie'))
+    self.server.revoke(self.headers.get('Cookie'))
     self.lan_redirect('/',sessions.cookie(token))
    else:self.lan_login(failed=True)
    return False
   if path=='/api/lan/logout':
-   sessions.revoke(self.headers.get('Cookie'));self.lan_redirect('/lan-login',sessions.cookie())
+   self.server.revoke(self.headers.get('Cookie'));self.lan_redirect('/lan-login',sessions.cookie())
    return False
   return True
  def send(self,data,kind='application/json',status=200):
@@ -999,10 +1006,12 @@ class Handler(BaseHTTPRequestHandler):
   if not r:raise ValueError('视频记录不存在')
   return dict(r)
  def authorize(self):
+  self.lan_role=None
   sessions=self.lan_sessions()
   if sessions is not None:
    if self.headers.get('Host')!=self.server.host:self.send({},status=403);return False
-   if sessions.authenticated(self.headers.get('Cookie')):return True
+   self.lan_role=self.server.role(self.headers.get('Cookie'))
+   if self.lan_role:return True
    if self.command=='GET' and urlparse(self.path).path=='/':self.lan_redirect('/lan-login')
    else:self.send({},status=401)
    return False
@@ -1010,6 +1019,29 @@ class Handler(BaseHTTPRequestHandler):
   expected=b'Basic '+base64.b64encode((USER+':'+PASSWORD).encode())
   if hmac.compare_digest(self.headers.get('Authorization','').encode('latin-1'),expected):return True
   self.send_response(401);self.send_header('WWW-Authenticate','Basic realm="Velvet", charset="UTF-8"');self.send_header('Content-Length','0');self.end_headers();return False
+ def viewer_get(self,path):
+  # Only these asset requests may proceed to the shared byte handlers below.
+  roots=self.server.viewer_roots
+  if path in VIEWER_ASSETS:
+   filename,kind=VIEWER_ASSETS[path]
+   self.send((WEB/filename).read_bytes(),kind+'; charset=utf-8');return False
+  query=parse_qs(urlparse(self.path).query,max_num_fields=12)
+  if path=='/api/viewer/catalog':
+   offset=int(query.get('offset',['0'])[0])
+   search=query.get('q',[''])[0]
+   if not 0<=offset<=10000000 or len(search)>200:raise ValueError('筛选或分页范围无效')
+   self.send(VIEWER.listing(roots,search,offset));return False
+  match=re.fullmatch(r'/api/viewer/detail/([1-9][0-9]{0,18})',path)
+  if match:
+   detail=VIEWER.detail(roots,int(match[1])) if int(match[1])<2**63 else None
+   self.send(detail or {},status=200 if detail else 404);return False
+  asset=re.fullmatch(r'/(?:media|api/video-artwork)/([1-9][0-9]{0,18})',path)
+  image=re.fullmatch(r'/thumb/([1-9][0-9]{0,18})(?:-(?:[1-5]|poster|cover|still-(?:[1-9]|1[0-2])))?\.jpg',path)
+  ids=query.get('id',[]) if path in ('/api/playback-info','/api/playback-subtitle') else []
+  ident=asset[1] if asset else image[1] if image else ids[0] if len(ids)==1 else ''
+  if re.fullmatch(r'[1-9][0-9]{0,18}',ident) and int(ident)<2**63 and VIEWER.asset(roots,int(ident)):
+   return True
+  self.send({},status=404);return False
  def do_GET(self):
   path=urlparse(self.path).path
   if self.lan_sessions() is not None and path=='/lan-login':
@@ -1018,6 +1050,8 @@ class Handler(BaseHTTPRequestHandler):
   if not self.authorize():return
   if not NAS and self.lan_sessions() is None and not RUNTIME.accepts_host(self.headers.get('Host')):return self.send({},status=403)
   try:
+   viewer=self.lan_role=='viewer'
+   if viewer and not self.viewer_get(path):return
    if path in UI_ASSETS:
     filename,kind=UI_ASSETS[path]
     return self.send((WEB/filename).read_bytes(),kind+'; charset=utf-8')
@@ -1080,7 +1114,7 @@ class Handler(BaseHTTPRequestHandler):
     return self.send(context)
    if path=='/api/lan/status' and not NAS and self.lan_sessions() is None:return self.send(LAN.status())
    if path.startswith('/api/lan/') and not NAS and self.lan_sessions() is None:
-    if path=='/api/lan/setup':return self.send(LAN.setup())
+    if path=='/api/lan/setup':return self.send(LAN.setup()|{'libraries':[{'path':p['path'],'name':p['name'] or Path(p['path']).name or p['path']} for p in LIBRARIES.policies()]})
     if path=='/api/lan/certificate':
      certificate=LAN.certificate()
      if certificate:return self.send(certificate,'application/x-x509-ca-cert')
@@ -1180,25 +1214,34 @@ class Handler(BaseHTTPRequestHandler):
     return self.send(payload,kind)
    if path in ('/api/playback-info','/api/playback-subtitle'):
     query=parse_qs(urlparse(self.path).query);ident=int(query.get('id',['0'])[0])
-    row=self.video(ident)
-    if not LIBRARIES.filter_rows([row]):return self.send({},status=404)
-    if NAS:
-     try:server_media_location(row['path'],MEDIA_ROOT)
-     except ValueError:return self.send({'state':'offline','tracks':[],'external':False} if path=='/api/playback-info' else {},status=200 if path=='/api/playback-info' else 404)
     with LEASES.hold('playback',resources=video_resources(db,[ident])):
-     if path=='/api/playback-info':return self.send(playback_info(row['path'])|{'external':not NAS})
+     if viewer:
+      source=VIEWER.source(VIEWER.asset(self.server.viewer_roots,ident))
+     else:
+      row=self.video(ident)
+      if not LIBRARIES.filter_rows([row]):return self.send({},status=404)
+      source=row['path']
+      if NAS:
+       try:source=server_media_location(source,MEDIA_ROOT)
+       except ValueError:source=None
+     if not source:return self.send({'state':'offline','tracks':[],'external':False} if path=='/api/playback-info' else {},status=200 if path=='/api/playback-info' else 404)
+     if path=='/api/playback-info':return self.send(playback_info(source)|{'external':not (NAS or viewer)})
      kind=query.get('track',[''])[0]
-     track=subtitle_files(row['path']).get(kind)
+     track=subtitle_files(source).get(kind)
      if not track:return self.send({},status=404)
      return self.send(read_subtitle(track,kind),'text/vtt; charset=utf-8')
    if path.startswith('/media/'):
     ident=path.rsplit('/',1)[-1]
     with LEASES.hold('playback',resources=video_resources(db,[ident])):
-     row=self.video(ident);p=Path(row['path'])
-     if NAS:
-      try:p=server_media_location(p,MEDIA_ROOT)
-      except ValueError:return self.send({},status=404)
-      if not p.is_file() or not LIBRARIES.filter_rows([row]):return self.send({},status=404)
+     if viewer:
+      p=VIEWER.source(VIEWER.asset(self.server.viewer_roots,int(ident)))
+      if not p:return self.send({},status=404)
+     else:
+      row=self.video(ident);p=Path(row['path'])
+      if NAS:
+       try:p=server_media_location(p,MEDIA_ROOT)
+       except ValueError:return self.send({},status=404)
+       if not p.is_file() or not LIBRARIES.filter_rows([row]):return self.send({},status=404)
      size=p.stat().st_size
      start,end=0,size-1;header=self.headers.get('Range')
      if header:
@@ -1215,14 +1258,15 @@ class Handler(BaseHTTPRequestHandler):
      with p.open('rb') as f:
       f.seek(start);remaining=end-start+1
       while remaining:
+       if viewer and not self.server.viewer_sessions.authenticated(self.headers.get('Cookie')):break
        chunk=f.read(min(262144,remaining))
        if not chunk:break
        self.wfile.write(chunk);remaining-=len(chunk)
      return
    return self.send({},status=404)
   except (BrokenPipeError,ConnectionResetError):pass
-  except (ResourceBusy,InventoryQueryChanged,LibraryQueryChanged) as error:self.send({'error':str(error)},status=409)
-  except Exception as e:self.send({'error':str(e)},status=400)
+  except (ResourceBusy,InventoryQueryChanged,LibraryQueryChanged) as error:self.send({'error':'片库暂时忙，请重试' if viewer else str(error)},status=409)
+  except Exception as e:self.send({'error':'无法完成观看请求' if viewer else str(e)},status=400)
  def do_POST(self):
   global ACTIVE_POSTS
   sessions=self.lan_sessions()
@@ -1230,7 +1274,7 @@ class Handler(BaseHTTPRequestHandler):
   if not self.authorize():
    self.finish_rejected_post()
    return
-  if self.headers.get('X-Velvet-Token')!=TOKEN:
+  if self.lan_role=='viewer' or self.headers.get('X-Velvet-Token')!=TOKEN:
    self.send({},status=403)
    self.finish_rejected_post()
    return
@@ -1280,13 +1324,20 @@ class Handler(BaseHTTPRequestHandler):
    if path=='/api/lan/control':
     if NAS or self.lan_sessions() is not None or not RUNTIME.accepts_host(self.headers.get('Host')):
      return self.send({},status=403)
+    viewer=a.get('viewer')
+    if viewer is not None:
+     roots=viewer.get('roots') if isinstance(viewer,dict) else None
+     known={policy['path'] for policy in LIBRARIES.policies()}
+     if not isinstance(roots,list) or any(not isinstance(root,str) or root not in known for root in roots):
+      raise ValueError('请选择已登记的媒体库')
+     if viewer.get('password')==a.get('password'):raise ValueError('请为观看账号设置独立密码')
     if a.get('action')=='stop':LAN.disable()
     elif a.get('action')=='start-managed':
      LAN.start_managed(Handler,primary=self.server,address=a.get('address'),port=a.get('port'),
-                       username=a.get('username'),password=a.get('password'))
+                       username=a.get('username'),password=a.get('password'),viewer=viewer)
     elif a.get('action')=='start':
      LAN.start(Handler,primary=self.server,address=a.get('address'),port=a.get('port'),certificate=a.get('certificate'),
-               private_key=a.get('private_key'),username=a.get('username'),password=a.get('password'))
+               private_key=a.get('private_key'),username=a.get('username'),password=a.get('password'),viewer=viewer)
     else:raise ValueError('局域网操作无效')
     return self.send(LAN.status())
    if path.startswith('/api/storage/') and RESTORING.is_set():raise ValueError('恢复中，请稍后操作')

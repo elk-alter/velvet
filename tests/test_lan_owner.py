@@ -71,8 +71,8 @@ class LanOwnerTests(unittest.TestCase):
         return self.request('/api/lan/control', json.dumps(payload), remote=False,
                             headers={'X-Velvet-Token': self.app.TOKEN, 'Content-Type': 'application/json'})
 
-    def sign_in(self):
-        status, headers, _ = self.request('/api/lan/session', urlencode(self.credentials),
+    def sign_in(self, credentials=None):
+        status, headers, _ = self.request('/api/lan/session', urlencode(credentials or self.credentials),
                                           headers={'Content-Type': 'application/x-www-form-urlencoded'})
         self.assertEqual(status, 303)
         self.assertEqual(headers['Location'], '/')
@@ -80,6 +80,51 @@ class LanOwnerTests(unittest.TestCase):
         for flag in ('Secure', 'HttpOnly', 'SameSite=Strict', 'Path=/'):
             self.assertIn(flag, cookie)
         return {'Cookie': cookie.split(';', 1)[0]}
+
+    def test_viewer_only_reads_shared_media_even_with_owner_token(self):
+        folders = [self.root / name for name in ('shared', 'shared-private', 'shared/hidden')]
+        for folder in folders:
+            folder.mkdir()
+        roots = [self.app.LIBRARIES.save({'path': str(folder), 'automation': 'off'}) for folder in folders[:2]]
+        shared, private, excluded = [fixtures.FeatureTests.add(self, name, payload, 'SYN-001') for name, payload in (
+            ('shared/open.mp4', b'0123456789'), ('shared-private/secret.mp4', b'secret'),
+            ('shared/hidden/hidden.mp4', b'hidden'))]
+        self.app.LIBRARIES.exclude(str(folders[2]))
+        for ident, filename in zip((shared, private, excluded), ('open', 'secret', 'hidden')):
+            (self.app.DATA / f'{ident}.jpg').write_bytes(filename.encode())
+        (folders[0] / 'open.srt').write_text('1\n00:00:00,000 --> 00:00:01,000\nFixture subtitle', encoding='utf-8')
+        credentials = {'username': 'fixture-viewer', 'password': 'fixture-viewer-passphrase'}
+        config = {**self.configuration, 'viewer': {**credentials, 'roots': [roots[0]]}}
+        self.assertEqual(self.control({'action': 'stop'})[0], 200)
+        status, _, payload = self.control(config)
+        self.assertEqual(status, 200, payload)
+        cookie = self.sign_in(credentials)
+        self.assertIn('共享片库', self.request('/', headers=cookie)[2].decode())
+        listing = json.loads(self.request('/api/viewer/catalog', headers=cookie)[2])
+        self.assertEqual((listing['total'], [row['id'] for row in listing['items']]), (1, [shared]))
+        detail = json.loads(self.request(f'/api/viewer/detail/{shared}', headers=cookie)[2])
+        self.assertEqual([part['id'] for version in detail['versions'] for part in version['parts']], [shared])
+        self.assertNotIn(str(self.root), str(detail))
+        self.assertEqual(self.request(f'/media/{shared}', headers={**cookie, 'Range': 'bytes=2-5'})[2], b'2345')
+        self.assertEqual(self.request(f'/thumb/{shared}-poster.jpg', headers=cookie)[2], b'open')
+        self.assertIn(b'Fixture subtitle', self.request(f'/api/playback-subtitle?id={shared}&track=srt', headers=cookie)[2])
+        for ident in (private, excluded):
+            for route in (f'/media/{ident}', f'/thumb/{ident}.jpg', f'/api/video-artwork/{ident}',
+                          f'/api/viewer/detail/{ident}', f'/api/playback-info?id={ident}', f'/api/playback-subtitle?id={ident}&track=srt'):
+                self.assertEqual(self.request(route, headers={**cookie, 'Range': 'bytes=0-1'})[0], 404, route)
+        for route in ('/api/context', '/api/actors', '/api/library/query', '/api/backups', '/workflow.js'):
+            self.assertEqual(self.request(route, headers=cookie)[0], 404, route)
+        self.assertEqual(self.request('/api/backup', '{}', headers={**cookie, 'X-Velvet-Token': self.app.TOKEN})[0], 403)
+        owner = self.sign_in()
+        self.assertEqual(self.request(f'/media/{private}', headers=owner)[2], b'secret')
+        self.assertEqual(self.request('/api/context', headers=owner)[0], 200)
+        self.app.LIBRARIES.exclude(str(folders[0]))
+        self.assertEqual(self.request(f'/thumb/{shared}-poster.jpg', headers=cookie)[0], 404)
+        self.assertEqual(json.loads(self.request('/api/viewer/catalog', headers=cookie)[2])['total'], 0)
+        self.app.LIBRARIES.exclude(str(folders[0]), enabled=False)
+        self.assertEqual(self.request(f'/media/{shared}', headers=cookie)[0], 200)
+        self.assertEqual(self.request('/api/lan/logout', '', headers=cookie)[0], 303)
+        self.assertEqual(self.request(f'/media/{shared}', headers=cookie)[0], 401)
 
     def test_owner_can_browse_existing_library_play_and_manage_from_same_instance(self):
         vid = fixtures.FeatureTests.add(self, 'fixture.mp4', b'0123456789', 'SYN-001')

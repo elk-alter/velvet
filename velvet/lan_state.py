@@ -53,6 +53,8 @@ class LanState:
 
     def save(self, config):
         protected = windows_protect(json.dumps({'version': 1, **config}).encode('utf-8'))
+        if len(protected) > 65536:
+            raise ValueError('局域网配置过大')
         self.path.parent.mkdir(exist_ok=True)
         temp = None
         try:

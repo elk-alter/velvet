@@ -59,21 +59,24 @@ def check():
             path.write_text(script, encoding='utf-8')
             subprocess.run(['node', '--check', str(path)], check=True)
     tree = ast.parse((ROOT / 'app.py').read_text('utf-8-sig'))
-    assets = next(ast.literal_eval(node.value) for node in tree.body
-                  if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'UI_ASSETS' for t in node.targets))
+    asset_sets = {node.targets[0].id: ast.literal_eval(node.value) for node in tree.body
+                  if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+                  and node.targets[0].id in ('UI_ASSETS', 'VIEWER_ASSETS')}
     tracked = {p.as_posix() for p in paths}
     if 'web/lan-login.html' not in tracked:
         raise ValueError('LAN login page missing from Git')
     dockerfile = (ROOT / 'Dockerfile').read_text('utf-8')
     if not any(line.split() == ['COPY', 'web/', './web/'] for line in dockerfile.splitlines()):
         raise ValueError('Dockerfile must copy the web directory')
-    for filename, _ in assets.values():
-        relative = (web / filename).relative_to(ROOT).as_posix()
-        if relative not in tracked:
-            raise ValueError(f'UI asset missing from Git: {relative}')
-    for name in re.findall(r'(?:src|href)="/([^"?#]+\.(?:js|css))"', html):
-        if '/' + name not in assets:
-            raise ValueError(f'Page asset not served: {name}')
+    for assets in (asset_sets['UI_ASSETS'], asset_sets['VIEWER_ASSETS']):
+        for filename, _ in assets.values():
+            relative = (web / filename).relative_to(ROOT).as_posix()
+            if relative not in tracked:
+                raise ValueError(f'UI asset missing from Git: {relative}')
+        page = (web / assets['/'][0]).read_text('utf-8')
+        for name in re.findall(r'(?:src|href)="/([^"?#]+\.(?:js|css))"', page):
+            if '/' + name not in assets:
+                raise ValueError(f'Page asset not served: {name}')
     if f'## {version}' not in (ROOT / 'CHANGELOG.md').read_text('utf-8'):
         raise ValueError('VERSION missing from CHANGELOG')
     print(f'Validated {len(paths)} tracked files; version {version}')

@@ -7,6 +7,7 @@
 |app.py|HTTP、主库初始化、扫描与编排|新增业务优先抽模块，路由仅校验/调度，不复制状态|
 |library_core.py|影片/版本/分段、偏好、备份关系|目录合集展示不能改写版本关系|
 |media_libraries.py|媒体库政策、路径归属、目录排除|统一路径判断，区分通配符与精确目录|
+|lan_runtime.py、lan_viewer.py|Windows HTTPS、账号会话、观看目录授权|管理员沿用完整管理入口。观看账号显式允许有限的页面和资源接口，版本、统计和人物标签只从授权库汇总，媒体直链独立核验归属。|
 |media_naming.py|通用名称与父目录回退|固定样本，尊重人工/NFO/已匹配标题|
 |builtin_scraper.py、scrapers/|采集、独立队列、来源缓存及适配|保留来源/许可证，编号验证、失败分类、凭据隔离|
 |network_checks.py、source_catalog.py|诊断与来源能力清单|连通不等于匹配成功，清单不等于已移植|

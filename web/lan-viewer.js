@@ -1,0 +1,245 @@
+'use strict';
+
+const element = id => document.getElementById(id);
+const state = {offset: 0, search: '', privacy: false, request: null, player: null, artwork: [], trigger: null};
+try { state.privacy = localStorage.getItem('velvet-viewer-no-art') === '1'; } catch {}
+
+function node(name, text, className) {
+  const item = document.createElement(name);
+  if (text) item.textContent = text;
+  if (className) item.className = className;
+  return item;
+}
+
+async function get(path, signal) {
+  const response = await fetch(path, {signal});
+  if (response.status === 401) {
+    location.replace('/lan-login');
+    throw new Error('登录已过期');
+  }
+  if (!response.ok) throw new Error(response.status === 404 ? '此作品已离线或不再共享' : '请求失败，请重试');
+  return response.json();
+}
+
+function image(url, description) {
+  const item = node('img');
+  item.alt = description;
+  item.loading = 'lazy';
+  item.addEventListener('error', () => item.remove(), {once: true});
+  item.src = url;
+  return item;
+}
+
+function addArtwork() {
+  for (const poster of element('items').querySelectorAll('.poster')) {
+    poster.querySelector('img')?.remove();
+    if (!state.privacy) poster.append(image(poster.dataset.url, ''));
+  }
+  element('artwork').replaceChildren();
+  if (!state.privacy) {
+    element('artwork').append(...state.artwork.filter(item => item.kind === 'still').map(item => image(item.url, item.label)));
+  }
+}
+
+function setPrivacy() {
+  element('privacy').setAttribute('aria-pressed', String(state.privacy));
+  addArtwork();
+}
+
+function card(row) {
+  const button = node('button', '', 'card');
+  const poster = node('span', '', 'poster');
+  const glyph = node('span', '▶');
+  glyph.setAttribute('aria-hidden', 'true');
+  poster.dataset.url = row.poster;
+  poster.append(glyph);
+  const label = node('span', '', 'label');
+  label.append(node('strong', row.title), node('small', [row.code, row.resolution, row.missing ? '离线' : ''].filter(Boolean).join(' · ')));
+  button.append(poster, label);
+  button.onclick = () => {
+    state.trigger = button;
+    history.pushState({work: row.id}, '', '#work-' + row.id);
+    openDetail(row.id);
+  };
+  return button;
+}
+
+function playbackCleanup() {
+  state.player?.abort();
+  const video = element('player').querySelector('video');
+  if (video) {
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+  }
+  element('player').replaceChildren();
+  state.artwork = [];
+  element('artwork').replaceChildren();
+}
+
+function returnToCatalog() {
+  state.request?.abort();
+  playbackCleanup();
+  element('detail').hidden = true;
+  element('catalog').hidden = false;
+  state.trigger?.focus();
+}
+
+function newRequest() {
+  state.request?.abort();
+  state.request = new AbortController();
+  return state.request.signal;
+}
+
+async function loadCatalog() {
+  const signal = newRequest();
+  const notice = element('status');
+  notice.textContent = '正在加载共享片库…';
+  element('pagination').hidden = true;
+  element('items').replaceChildren();
+  try {
+    const result = await get('/api/viewer/catalog?' + new URLSearchParams({q: state.search, offset: state.offset}), signal);
+    if (signal.aborted) return;
+    if (result.total && state.offset >= result.total) {
+      state.offset = Math.floor((result.total - 1) / result.limit) * result.limit;
+      return loadCatalog();
+    }
+    const page = Math.floor(result.offset / result.limit) + 1;
+    const pages = Math.ceil(result.total / result.limit);
+    notice.textContent = result.total ? `${result.total} 部作品` : (state.search ? '没有匹配的作品' : '当前没有共享作品');
+    element('items').append(...result.items.map(card));
+    addArtwork();
+    element('page').textContent = `${page} / ${pages}`;
+    element('previous').disabled = page <= 1;
+    element('next').disabled = page >= pages;
+    element('previous').onclick = () => turnPage(-result.limit);
+    element('next').onclick = () => turnPage(result.limit);
+    element('pagination').hidden = pages <= 1;
+  } catch (error) {
+    if (!signal.aborted) showRetry(notice, error.message, loadCatalog);
+  }
+}
+
+function turnPage(change) {
+  state.offset += change;
+  window.scrollTo(0, 0);
+  loadCatalog();
+}
+
+function showRetry(target, message, retry) {
+  target.textContent = message + ' ';
+  const button = node('button', '重试');
+  button.onclick = retry;
+  target.append(button);
+}
+
+function useSearch(value) {
+  if (history.state?.work) history.replaceState(null, '', location.pathname);
+  element('query').value = value;
+  state.search = value.trim();
+  state.offset = 0;
+  returnToCatalog();
+  window.scrollTo(0, 0);
+  loadCatalog();
+}
+
+async function openDetail(id) {
+  const signal = newRequest();
+  playbackCleanup();
+  element('catalog').hidden = true;
+  element('detail').hidden = false;
+  element('versions').replaceChildren();
+  element('metadata').replaceChildren();
+  const heading = element('detail-title');
+  const notice = element('detail-status');
+  heading.textContent = '作品详情';
+  notice.textContent = '正在加载…';
+  window.scrollTo(0, 0);
+  heading.focus();
+  try {
+    const detail = await get('/api/viewer/detail/' + id, signal);
+    if (signal.aborted) return;
+    heading.textContent = detail.selected.title;
+    notice.textContent = [detail.selected.code, detail.selected.resolution].filter(Boolean).join(' · ');
+    for (const value of new Set([...detail.selected.actors, ...detail.selected.tags])) {
+      const chip = node('button', value);
+      chip.onclick = () => useSearch(value);
+      element('metadata').append(chip);
+    }
+    const choices = [];
+    for (const [index, version] of detail.versions.entries()) {
+      const group = node('div', '', 'chips');
+      element('versions').append(node('h2', detail.versions.length > 1 ? `版本 ${index + 1}` : '播放文件'), group);
+      for (const part of version.parts) {
+        const label = [version.parts.length > 1 ? `第 ${part.part || group.children.length + 1} 段` : '播放', part.resolution, part.missing ? '离线' : ''];
+        const choice = node('button', label.filter(Boolean).join(' · '));
+        choice.setAttribute('aria-pressed', 'false');
+        choice.onclick = () => {
+          for (const button of choices) button.setAttribute('aria-pressed', String(button === choice));
+          play(part);
+        };
+        choices.push(choice);
+        group.append(choice);
+      }
+    }
+  } catch (error) {
+    if (!signal.aborted) showRetry(notice, error.message, () => openDetail(id));
+  }
+}
+
+async function play(part) {
+  playbackCleanup();
+  state.player = new AbortController();
+  const {signal} = state.player;
+  const target = element('player');
+  target.textContent = '正在检查播放资源…';
+  try {
+    const info = await get('/api/playback-info?id=' + part.id, signal);
+    if (signal.aborted) return;
+    if (info.state !== 'ready') throw new Error('视频当前离线或无法读取，请检查主机媒体库');
+    const video = node('video');
+    if (info.type && !video.canPlayType(info.type)) throw new Error('此浏览器无法直接播放该格式');
+    video.controls = true;
+    video.playsInline = true;
+    video.preload = 'metadata';
+    for (const option of info.tracks) {
+      const track = node('track');
+      track.kind = 'subtitles';
+      track.srclang = 'und';
+      track.label = option.label;
+      track.src = '/api/playback-subtitle?' + new URLSearchParams({id: part.id, track: option.id});
+      video.append(track);
+    }
+    video.addEventListener('error', () => {
+      if (!signal.aborted) showRetry(target, '浏览器无法解码视频或媒体已离线', () => play(part));
+    });
+    target.replaceChildren(video);
+    video.src = '/media/' + part.id;
+    video.play().catch(() => {});
+    get('/api/video-artwork/' + part.id, signal).then(artwork => {
+      if (!signal.aborted) {
+        state.artwork = artwork.items;
+        addArtwork();
+      }
+    }).catch(() => {});
+  } catch (error) {
+    if (!signal.aborted) showRetry(target, error.message, () => play(part));
+  }
+}
+
+element('privacy').onclick = () => {
+  state.privacy = !state.privacy;
+  try { localStorage.setItem('velvet-viewer-no-art', state.privacy ? '1' : '0'); } catch {}
+  setPrivacy();
+};
+element('search').onsubmit = event => {
+  event.preventDefault();
+  useSearch(element('query').value);
+};
+element('back').onclick = () => history.state?.work ? history.back() : useSearch(state.search);
+window.addEventListener('popstate', event => event.state?.work ? openDetail(event.state.work) : returnToCatalog());
+setPrivacy();
+loadCatalog().then(() => {
+  const work = /^#work-([1-9][0-9]{0,18})$/.exec(location.hash);
+  if (work) openDetail(work[1]);
+});

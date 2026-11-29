@@ -80,11 +80,11 @@ def interface_scope(address):
 class OwnerSessions:
     def __init__(self, username, password=None, *, saved=None):
         if not isinstance(username, str) or not 1 <= len(username.strip()) <= 64:
-            raise ValueError('请输入 1–64 字符的管理员账号')
+            raise ValueError('请输入 1–64 字符的账号')
         self.username = username.strip()
         if saved is None:
             if not isinstance(password, str) or not 12 <= len(password) <= 128:
-                raise ValueError('管理员密码长度须为 12–128 字符')
+                raise ValueError('密码长度须为 12–128 字符')
             self.salt = secrets.token_bytes(16)
             self.digest = self._hash(password)
         else:
@@ -163,11 +163,13 @@ class OwnerServer(ThreadingHTTPServer):
     allow_reuse_address = os.name != 'nt'
     request_queue_size = 16
 
-    def __init__(self, address, handler, context, scope, sessions):
+    def __init__(self, address, handler, context, scope, sessions, viewer_sessions, viewer_roots):
         self.tls = context
         self.scope = scope
         self.stopped = Event()
         self.lan_sessions = sessions
+        self.viewer_sessions = viewer_sessions
+        self.viewer_roots = viewer_roots
         self.peers = set()
         self.peers_lock = Lock()
         self.establishing = BoundedSemaphore(32)
@@ -176,6 +178,22 @@ class OwnerServer(ThreadingHTTPServer):
         host, port = self.server_address
         self.host = host if port == 443 else f'{host}:{port}'
         self.origin = 'https://' + self.host
+
+    def role(self, cookie):
+        if self.lan_sessions.authenticated(cookie):
+            return 'owner'
+        if self.viewer_sessions and self.viewer_sessions.authenticated(cookie):
+            return 'viewer'
+        return None
+
+    def revoke(self, cookie):
+        self.lan_sessions.revoke(cookie)
+        if self.viewer_sessions:
+            self.viewer_sessions.revoke(cookie)
+
+    def sign_in(self, peer, username, password):
+        sessions = self.viewer_sessions if self.viewer_sessions and username == self.viewer_sessions.username else self.lan_sessions
+        return sessions.sign_in(peer, username, password)
 
     def server_bind(self):
         if os.name == 'nt':
@@ -237,7 +255,8 @@ class LanRuntime:
     def status(self):
         with self.lock:
             server = self.server
-            return {'running': server is not None, 'address': server.origin if server else '', 'reason': self.reason}
+            return {'running': server is not None, 'address': server.origin if server else '', 'reason': self.reason,
+                    'viewer_enabled': bool(server and server.viewer_sessions)}
 
     def setup(self):
         state = self.status()
@@ -261,7 +280,22 @@ class LanRuntime:
         address = self.status()['address']
         return address_qr(address) if address and find_spec('qrcode') else None
 
-    def start(self, handler, *, primary, address, port, certificate, private_key, username, password):
+    @staticmethod
+    def viewer_identity(owner, viewer, *, saved=False):
+        if viewer is None:
+            return None, ()
+        if not isinstance(viewer, dict):
+            raise ValueError('观看账号配置无效')
+        roots = viewer.get('roots')
+        if not isinstance(roots, list) or not 1 <= len(roots) <= 32 or any(
+                not isinstance(root, str) or not 1 <= len(root) <= 1024 for root in roots):
+            raise ValueError('请为观看账号选择 1–32 个媒体库')
+        sessions = OwnerSessions(viewer.get('username'), viewer.get('password'), saved=viewer if saved else None)
+        if owner.username == sessions.username:
+            raise ValueError('观看账号和管理员账号需要使用不同名称')
+        return sessions, tuple(dict.fromkeys(roots))
+
+    def start(self, handler, *, primary, address, port, certificate, private_key, username, password, viewer=None):
         if not all(isinstance(value, str) and value for value in (address, certificate, private_key)):
             raise ValueError('请选择地址和 HTTPS 证书')
         scope = interface_scope(address)
@@ -271,9 +305,12 @@ class LanRuntime:
         except OSError as error:
             raise ValueError('无法加载 HTTPS 证书和私钥') from error
         with self.config_lock:
-            self._listen(handler, primary, address, port, scope, context, OwnerSessions(username, password))
+            sessions = OwnerSessions(username, password)
+            viewer_sessions, roots = self.viewer_identity(sessions, viewer)
+            self._listen(handler, primary, address, port, scope, context, sessions,
+                         viewer_sessions=viewer_sessions, roots=roots)
 
-    def start_managed(self, handler, *, primary, address, port, username, password):
+    def start_managed(self, handler, *, primary, address, port, username, password, viewer=None):
         if not isinstance(address, str):
             raise ValueError('请选择局域网地址')
         if not find_spec('qrcode'):
@@ -281,14 +318,17 @@ class LanRuntime:
         with self.config_lock:
             scope = interface_scope(address)
             sessions = OwnerSessions(username, password)
+            viewer_sessions, roots = self.viewer_identity(sessions, viewer)
             identity = issue(address)
             context, certificate, expires = load_identity(identity)
-            self._listen(handler, primary, address, port, scope, context, sessions, certificate, expires)
+            self._listen(handler, primary, address, port, scope, context, sessions, certificate, expires,
+                         viewer_sessions=viewer_sessions, roots=roots)
             if self.state is not None:
                 try:
                     self.state.save({'address': address, 'port': port, 'scope': [str(scope[0]), *scope[1:]],
-                                     'identity': identity, 'owner': sessions.verifier()})
-                except OSError as error:
+                                     'identity': identity, 'owner': sessions.verifier(),
+                                     'viewer': viewer_sessions.verifier() | {'roots': list(roots)} if viewer_sessions else None})
+                except (OSError, ValueError) as error:
                     self.stop()
                     raise ValueError('无法保存受保护的局域网配置，HTTPS 入口已关闭') from error
 
@@ -309,7 +349,9 @@ class LanRuntime:
                 context, certificate, expires = load_identity(config['identity'])
                 owner = config['owner']
                 sessions = OwnerSessions(owner['username'], saved=owner)
-                self._listen(handler, primary, address, config['port'], scope, context, sessions, certificate, expires)
+                viewer, roots = self.viewer_identity(sessions, config.get('viewer'), saved=True)
+                self._listen(handler, primary, address, config['port'], scope, context, sessions, certificate, expires,
+                             viewer_sessions=viewer, roots=roots)
             except (OSError, KeyError, TypeError, ValueError):
                 with self.lock:
                     self.reason = '无法恢复已保存的局域网入口。请核对网卡、证书有效期和 Windows 账号后重新启用。'
@@ -327,7 +369,8 @@ class LanRuntime:
             self.closed = True
             self.stop()
 
-    def _listen(self, handler, primary, address, port, scope, context, sessions, certificate=None, expires=None):
+    def _listen(self, handler, primary, address, port, scope, context, sessions, certificate=None, expires=None,
+                *, viewer_sessions=None, roots=()):
         if type(port) is not int or not 1 <= port <= 65535:
             raise ValueError('请输入有效的局域网端口')
         with self.lock:
@@ -336,7 +379,7 @@ class LanRuntime:
             if self.server is not None:
                 raise ValueError('请先停止当前局域网入口')
             try:
-                server = OwnerServer((address, port), handler, context, scope, sessions)
+                server = OwnerServer((address, port), handler, context, scope, sessions, viewer_sessions, roots)
             except OSError as error:
                 if error.errno in (errno.EADDRINUSE, 10048):
                     raise ValueError('局域网端口已被使用，请选择其他端口') from error
