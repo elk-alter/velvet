@@ -1,5 +1,9 @@
 # 需求交付台账
 
+## Alpha 发行附件核对
+
+2026-11-29。重新下载 alpha.1 至 alpha.16 的 16 个公开预发布源码包，核对远端标签解析出的提交、ZIP 文件内容及 GitHub 附件 SHA-256。16 个 ZIP 的文件路径及文件内容均与对应标签的 Git 归档一致。alpha.2 至 alpha.16 的 `SHA256SUMS.txt` 也分别核对通过。alpha.1 的 SHA-256 为 `a8279614d8c65eedb45a78864a53253d84469e4e44e471316b313163e8e54066`，与 GitHub 附件记录一致。 [GitHub 发行列表](https://github.com/elk-alter/velvet/releases)
+
 ## alpha.16
 
 2026-11-29。提交 `052d7e7` 已预发布，alpha.1 至 alpha.16 的公开发行记录已核对。Windows 本机 8765 已从 GitHub 下载并校验后升级，保留原有 2,048 条视频索引和升级前数据副本。 [发行说明](RELEASE-0.1.0-alpha.16.md) · [预发布](https://github.com/elk-alter/velvet/releases/tag/v0.1.0-alpha.16)

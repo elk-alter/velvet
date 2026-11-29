@@ -1,4 +1,4 @@
-当前发布范围见 [alpha.14 NAS 与跨端](ALPHA14-REQUIREMENTS.md) 和 [alpha.15 硬盘整理](ALPHA15-REQUIREMENTS.md)，验证范围见 [交付台账](DELIVERY-STATUS.md)。Alpha 收口及后续需求见 [后续迭代计划](POST-ALPHA-PLAN.md)。本页旧表用于追溯原始用户需求。
+当前发布版本为 alpha.16。已实现能力见 [功能索引](FEATURES.md)，发布验证见 [交付台账](DELIVERY-STATUS.md)。Alpha 收口和后续开发按 [后续迭代计划](POST-ALPHA-PLAN.md)，实机复测见 [设备验收](ALPHA-DEVICE-VALIDATION.md)。
 
 alpha.6范围以[硬盘统一管理与大库查询需求](ALPHA6-REQUIREMENTS.md)为准；该文档区分基础发行范围与原始完整验收基线。
 
@@ -8,11 +8,11 @@ alpha.5执行清单见 [A5-01–A5-32](ALPHA5-REQUIREMENTS.md)，其范围及验
 
 当前差距见 [Alpha 之后的产品审查](POST-ALPHA-AUDIT.md)。[alpha.4 结构及体验审计](UX-AUDIT.md) 留作历史记录。自动 OCR 已作为可选本地能力交付。
 
-# 需求与验收清单
+# 历史需求与验收清单
 
 更新：2026-11-02。版本：0.1.0-alpha.3。
 
-当前功能的完整入口以 [功能清单](FEATURES.md) 为准；本表记录剩余缺口与验收，不把已实现入口重新列为待开发。P0/P1/P2 的交付顺序见 [路线图](ROADMAP.md)。
+以下保留 alpha.3 时点的需求与验收，用于追溯原始需求 ID。服务端分页、标签与演员治理、外挂字幕和容器部署等之后已交付的能力可查各版功能索引。当前交付顺序见 [路线图](ROADMAP.md)。
 
 ## 如何理解本表
 
