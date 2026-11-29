@@ -205,9 +205,9 @@ python -m unittest discover -s . -p "test_*.py"
 - [文件质量与待处理](docs/FILE-QUALITY.md)
 - [完整功能清单](docs/FEATURES.md) · [需求与验收](docs/REQUIREMENTS.md) · [迭代路线图](docs/ROADMAP.md)
 - [使用与配置](docs/USAGE.md) · [管理区导航](docs/MANAGEMENT-NAVIGATION.md) · [部署与升级](docs/DEPLOYMENT.md)
-- [架构](docs/ARCHITECTURE.md) · [发布流程](docs/RELEASING.md) · [本版说明](docs/RELEASE-0.1.0-alpha.7.md)
+- [架构](docs/ARCHITECTURE.md) · [发布流程](docs/RELEASING.md) · [本版说明](docs/RELEASE-0.1.0-alpha.15.md)
 
-最新结构审计与改进清单见 [体验审计](docs/UX-AUDIT.md)，自动识别说明见 [自动标记](docs/AUTOMATIC-MARKS.md)。
+当前差距与后续版本见 [产品审查](docs/POST-ALPHA-AUDIT.md) 和 [迭代计划](docs/POST-ALPHA-PLAN.md)，自动识别说明见 [自动标记](docs/AUTOMATIC-MARKS.md)。
 
 开发流程、模块边界、测试与迁移控制见 [开发文档入口](docs/development/README.md)。
 

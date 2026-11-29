@@ -1,12 +1,12 @@
-当前发布范围见 [alpha.14 NAS 与跨端](ALPHA14-REQUIREMENTS.md) 和 [alpha.15 硬盘整理](ALPHA15-REQUIREMENTS.md)，验证范围见 [交付台账](DELIVERY-STATUS.md)。后续排期见 [路线图](ROADMAP.md)。本页旧表用于追溯原始用户需求。
+当前发布范围见 [alpha.14 NAS 与跨端](ALPHA14-REQUIREMENTS.md) 和 [alpha.15 硬盘整理](ALPHA15-REQUIREMENTS.md)，验证范围见 [交付台账](DELIVERY-STATUS.md)。Alpha 收口及后续需求见 [后续迭代计划](POST-ALPHA-PLAN.md)。本页旧表用于追溯原始用户需求。
 
 alpha.6范围以[硬盘统一管理与大库查询需求](ALPHA6-REQUIREMENTS.md)为准；该文档区分基础发行范围与原始完整验收基线。
 
 alpha.5执行清单见 [A5-01–A5-32](ALPHA5-REQUIREMENTS.md)，其范围及验收替代旧表的版本排期。
 
-# 当前审计入口
+# 审计入口
 
-alpha.4已交付项和待改进范围以 [结构及体验审计](UX-AUDIT.md) 为准；自动OCR已作为可选本地能力交付，旧表的自动水印待开发状态仅代表此前基线。
+当前差距见 [Alpha 之后的产品审查](POST-ALPHA-AUDIT.md)。[alpha.4 结构及体验审计](UX-AUDIT.md) 留作历史记录。自动 OCR 已作为可选本地能力交付。
 
 # 需求与验收清单
 
