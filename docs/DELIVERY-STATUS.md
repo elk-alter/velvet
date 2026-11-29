@@ -26,6 +26,8 @@
 
 **2026-11-29 补测。** 用 alpha.15 发布包绑定宿主机指定的局域网地址，独立容器客户端分别经该地址和容器网络访问，验证认证、Range、SRT、非兼容 AVI 的共享目录回退以及源文件校验。两端位于同一台物理主机。使用 Linux 权限为 `000` 的合成挂载，验证 UID 1000 会收到权限提示。
 
+用同一个 alpha.15 发布包在 Docker Desktop 模拟环境构建并运行 Linux ARM64，容器自报 `aarch64`。ARM64 重复通过目录导入、认证、局域网地址绑定、Range、字幕、格式回退、正常停机和源文件校验。构建时通过宿主机代理下载依赖。实体 ARM64 与品牌 NAS 的兼容性仍待设备实测。
+
 Docker Desktop 的 Compose 2.34 在一个缺失宿主机绑定源的测试中仍启动了容器。新增的 [宿主机预检](../scripts/nas_up.py) 直接解析 Compose 的实际挂载配置。用 alpha.15 发布包验证了缺失目录在启动前被拒绝且未生成，合法目录可以启动。该工具可配合已解压的 alpha.14 或 alpha.15 源码包运行。 [Docker Compose 上游记录](https://github.com/docker/compose/issues/13602)
 
 ## alpha.13
