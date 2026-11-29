@@ -5,7 +5,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
-from velvet.full_backup import create, restore
+from velvet.full_backup import create, restore, verify
 
 
 class FullBackupTests(unittest.TestCase):
@@ -20,6 +20,7 @@ class FullBackupTests(unittest.TestCase):
 
     def test_full_restore_preserves_both_databases_config_and_optional_cache(self):
         archive=self.root/'backup.zip';create(self.data,archive,True)
+        self.assertEqual(verify(archive), {'verified': True, 'files': 4, 'cache': True, 'contains_credentials': True})
         with closing(sqlite3.connect(self.data/'library.db')) as c, c:c.execute("UPDATE fixture SET value='after'")
         result=restore(self.data,archive)
         self.assertTrue(Path(result['rollback']).is_dir())
@@ -34,6 +35,7 @@ class FullBackupTests(unittest.TestCase):
             z.writestr('manifest.json',json.dumps({'format':'velvet-full-1','files':{'../escape':{'size':1,'sha256':'bad'},'library.db':{'size':1,'sha256':'bad'}}}))
             z.writestr('../escape',b'x');z.writestr('library.db',b'x')
         with self.assertRaises(ValueError):restore(self.data,archive)
+        with self.assertRaises(ValueError):verify(archive)
         self.assertFalse((self.root/'escape').exists())
         with closing(sqlite3.connect(self.data/'library.db')) as c, c:self.assertEqual(c.execute('SELECT value FROM fixture').fetchone()[0],'before')
 
@@ -42,6 +44,20 @@ class FullBackupTests(unittest.TestCase):
         with zipfile.ZipFile(archive) as z:self.assertNotIn('analysis/fixture.jpg',z.namelist())
         with self.assertRaises(ValueError):create(self.data,archive)
         with self.assertRaises(ValueError):create(self.data,self.data/'recursive.zip')
+
+    def test_local_restore_keeps_local_lan_pairing_out_of_portable_archive(self):
+        lan = self.data / 'lan'
+        lan.mkdir()
+        (lan / 'listener.dat').write_bytes(b'synthetic-protected-lan-config')
+        archive = self.root / 'portable.zip'
+        create(self.data, archive, True)
+        with zipfile.ZipFile(archive) as package:
+            self.assertNotIn('lan/listener.dat', package.namelist())
+        restore(self.data, archive)
+        self.assertEqual((lan / 'listener.dat').read_bytes(), b'synthetic-protected-lan-config')
+        elsewhere = self.root / 'fresh'
+        restore(elsewhere, archive)
+        self.assertFalse((elsewhere / 'lan').exists())
 
     def test_restore_cannot_discard_physical_operation_history(self):
         archive=self.root/'before-operations.zip';create(self.data,archive)

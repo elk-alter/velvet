@@ -61,8 +61,12 @@ def run(root, source, wheelhouse):
             videos = json.load(response)['videos']
         assert len(videos) == 1 and videos[0]['favorite']
         control = ['powershell.exe', '-NoProfile', '-File', str(home / 'Control-Velvet.ps1')]
-        for action in ('status', 'restart', 'stop', 'start'):
+        for action in ('status', 'restart', 'stop'):
             subprocess.run(control + [action], check=True, timeout=70)
+        archive = root / 'full-backup.zip'
+        for action in ('backup-full', 'verify-full', 'restore-full'):
+            subprocess.run(control + [action, '-Archive', str(archive)], check=True, timeout=45)
+        subprocess.run(control + ['start'], check=True, timeout=70)
         subprocess.run(setup + ['rollback', '--confirm-rollback'], check=True, timeout=70)
         assert json.loads((home / 'active.json').read_text('utf-8'))['current']['data'] == str(original)
         assert local_instance(original)['url'].endswith(':' + str(port_number))
@@ -71,6 +75,21 @@ def run(root, source, wheelhouse):
         for data in snapshots:
             if (data / 'runtime-instance.json').is_file():
                 stop(data, 30)
+
+    new_home = root / 'fresh setup'
+    empty = root / 'empty data'
+    empty_port = port()
+    fresh = [sys.executable, str(source / 'windows' / 'setup_velvet.py'), '--yes', '--home', str(new_home),
+             '--data', str(empty), '--port', str(empty_port)]
+    if wheelhouse:
+        fresh.extend(['--wheelhouse', str(wheelhouse)])
+    try:
+        subprocess.run(fresh, check=True, timeout=160)
+        with LOCAL_HTTP.open(local_instance(empty)['url'] + '/api/health', timeout=5) as response:
+            assert json.load(response)['library']['videos'] == 0
+    finally:
+        if (empty / 'runtime-instance.json').is_file():
+            stop(empty, 30)
 
 
 if __name__ == '__main__':
@@ -89,4 +108,4 @@ if __name__ == '__main__':
                 raise ValueError('Missing installer launcher in delivery ZIP')
             source = destination / 'payload'
         run(root, source, args.wheelhouse.resolve() if args.wheelhouse else None)
-        print('Verified Windows setup, Alpha.16 data upgrade, service lifecycle, and rollback with media unchanged.')
+        print('Verified Windows clean install, Alpha.16 upgrade, service lifecycle, backup/restore, and rollback with media unchanged.')

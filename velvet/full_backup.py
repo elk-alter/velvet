@@ -106,6 +106,13 @@ def validate_extract(archive_path, target, max_bytes=100*1024**3):
         return manifest
 
 
+def verify(archive_path):
+    with tempfile.TemporaryDirectory(prefix='velvet-full-check-') as temp:
+        manifest = validate_extract(Path(archive_path).resolve(), Path(temp))
+    return {'verified': True, 'files': len(manifest['files']), 'cache': bool(manifest.get('cache')),
+            'contains_credentials': True}
+
+
 def copy_audits(source,target):
     """Carry private receipts across full snapshots without following links."""
     from .organization_preflight import no_links
@@ -164,6 +171,12 @@ def restore(data, archive_path,reconciliation=None):
         offline(data)
         rollback = data.with_name(data.name+'.before-'+uuid.uuid4().hex)
         copy_audits(data,stage)
+        local_lan = data / 'lan' / 'listener.dat'
+        if local_lan.exists():
+            from .organization_preflight import no_links
+            no_links(local_lan)
+            (stage / 'lan').mkdir(exist_ok=True)
+            shutil.copyfile(local_lan, stage / 'lan' / local_lan.name)
         if permit:
             save_private_json(stage/'restore-audits'/(uuid.uuid4().hex+'.json'),dict(permit.report,before_directory=str(rollback),backup=str(archive_path),media_modified=False))
         had_data = data.exists()
@@ -177,15 +190,18 @@ def restore(data, archive_path,reconciliation=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['create', 'preview-restore', 'restore'])
-    parser.add_argument('--data', type=Path, required=True)
+    parser.add_argument('action', choices=['create', 'verify', 'preview-restore', 'restore'])
+    parser.add_argument('--data', type=Path)
     parser.add_argument('--archive', type=Path, required=True)
     parser.add_argument('--include-cache', action='store_true')
     parser.add_argument('--plan-id')
     parser.add_argument('--plan-digest')
     args = parser.parse_args()
+    if args.action != 'verify' and not args.data:
+        parser.error('--data is required for create and restore')
     try:
         if args.action=='create':result=create(args.data,args.archive,args.include_cache)
+        elif args.action=='verify':result=verify(args.archive)
         elif args.action=='preview-restore':
             report=preview_restore(args.data,args.archive)
             result={key:report[key] for key in ('id','digest','ready')}

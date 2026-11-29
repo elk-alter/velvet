@@ -19,6 +19,7 @@ Resolve the following repository paths from the Velvet checkout, including when 
 | Implement or review | AGENTS.md, docs/development/README.md, and the relevant module, API, or data contract |
 | Measure or accept | docs/development/TESTING.md and the active requirement's baseline and acceptance criteria |
 | Change organization, recovery, or restore | docs/development/ORGANIZATION-API.md, docs/development/DATA.md, docs/ALPHA6-OPERATIONS.md, and the relevant ADR |
+| Work on Windows LAN accounts | docs/LAN-ACCESS-REQUIREMENTS.md and the Beta.1 gates in docs/POST-ALPHA-PLAN.md |
 | Release or maintain a service | docs/RELEASING.md and docs/DEPLOYMENT.md |
 
 Use the current requested version and the linked requirements. Historical audits and release notes provide context and evidence. Record requirement ID, change, test conditions, results, and gaps. Update the authoritative doc and evidence links. Use the [handoff template](references/handoff-template.md) when transferring work.
@@ -36,5 +37,6 @@ From the checkout root, run a focused test with `python -m unittest tests.test_a
 - Verify changes through the public entry point with synthetic data. Inspect code to read constants, since importing app.py initializes data. Extend existing queue and navigation lifecycles when changing tasks or views.
 - Recognition rules need positive examples, counterexamples, evidence and manual-override tests. Check card/detail/filter agreement, original metadata preservation and old projected indexes. Studio rules require a documented source and a bounded code/name match.
 - Select targeted tests during implementation. At release, run the complete suite, browser acceptance, performance and upgrade/rollback gates from the active requirements. Report current results separately from historical evidence.
+- Exercise the Windows ZIP from the candidate commit with the documented installer rehearsal. Confirm the active code and data directory after upgrade and rollback. For LAN changes check administrator writes, viewer denial on protected URLs, certificate trust, and an independent device. Record a loopback test and a physical device result separately.
 - Keep private paths, real images, media, runtime data, OCR output, and credentials out of commits and reports. Check relevant tests and actual browser behavior. Use release.py --check for tracked or staged public files and run tests separately.
 - Report implemented, accepted, merged, released, and deployed as separate facts. Follow existing user authorization for publishing and runtime operations. For an authorized upgrade, verify the process, drain work safely, back up data, preserve automation settings, and verify the new health response.

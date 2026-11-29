@@ -13,11 +13,12 @@
 - **自动补齐资料。** 读取同名 NFO，或用内置引擎和可选的外部服务补全标题、封面、剧照及标签。可查看来源、处理失败项并锁定手工编辑的字段。 [元数据与配置](docs/USAGE.md)
 - **盘点和整理多个硬盘。** 查看文件、重复副本和离线快照，先审阅目标路径、容量与冲突，再确认复制或同盘移动。整理任务有校验记录，支持恢复与撤销。 [硬盘整理指南](docs/ALPHA6-OPERATIONS.md)
 - **发现需要检查的文件。** 按解码异常、目标画质等条件找出待处理文件。可选的本机 OCR 能标出疑似水印，附上抽样截图供人工确认。 [文件质量与待处理](docs/FILE-QUALITY.md)
+- **同网设备浏览和管理。** 在 Windows 主机开启局域网访问，手机、平板和电脑用浏览器登录。管理员使用完整片库管理，观看账号访问选定媒体库。 [局域网访问](docs/LAN-ACCESS-REQUIREMENTS.md)
 
 ## 快速开始
 
-1. 安装 **Python 3.10 或更新版本**，从 GitHub Releases 下载 Velvet 的 `velvet-…-source.zip` 并解压。 [下载源码包](https://github.com/elk-alter/velvet/releases)
-2. Windows 双击 `启动.bat`，也可以在解压目录运行 `python app.py`。
+1. 安装 **Python 3.10 或更新版本**，从 GitHub Releases 下载 Velvet 的 Windows ZIP 并解压。 [下载](https://github.com/elk-alter/velvet/releases)
+2. 双击 `Install-Velvet.cmd` 选择数据目录。使用源码 ZIP 时，仍可运行 `启动.bat` 或 `python app.py`。
 3. 在浏览器打开 Velvet，点击「导入目录」，选择一个存放视频的目录。 [打开本机 Velvet](http://127.0.0.1:8765)
 
 安装 FFmpeg 和 ffprobe 后可生成本地截图并读取分辨率、时长等媒体参数。基础浏览可直接使用。想启用内置刮削时，在解压目录运行以下命令，再到「刮削中心 → 执行与网络」选择「Velvet 内置」。 [FFmpeg 下载](https://ffmpeg.org/download.html) · [刮削配置](docs/BUILTIN-SCRAPING.md)
@@ -30,7 +31,7 @@ python -m pip install -r requirements.txt
 
 视频原位导入。数据库、设置和缓存默认保存在 `data/`，也可通过 `VELVET_DATA` 指定存放位置。启用联网刮削后，会向所选来源或服务查询影片编号。 [数据与备份](docs/USAGE.md#数据与备份)
 
-Velvet 目前处于 **Alpha 预发布** 阶段，以 Windows 本机为主要实测环境。Docker Compose 可部署到支持容器的环境，具体 NAS 机型的实测范围见交付台账。 [部署与升级](docs/DEPLOYMENT.md) · [交付台账](docs/DELIVERY-STATUS.md)
+Velvet 继续以 Windows 为主要实测环境。Beta 预发布提供安装、数据副本升级和回滚。Docker Compose 可部署到支持容器的环境，具体机型的实测范围见交付台账。 [部署与升级](docs/DEPLOYMENT.md) · [交付台账](docs/DELIVERY-STATUS.md)
 
 ## 开发与参与
 

@@ -1284,7 +1284,9 @@ class Handler(BaseHTTPRequestHandler):
    if path.startswith('/api/organization/') or path in ('/api/runtime/stop','/api/runtime/resume','/api/task-cancel'):
     return self._post()
    dispatch=path in ('/api/scan','/api/library-scan','/api/storage/scan','/api/storage/scan-batch','/api/file-review/check','/api/file-review/resume','/api/artwork-retry')
-   with LEASES.hold('restore' if path in ('/api/restore','/api/restore-preview') else 'backup' if path=='/api/backup' else 'http-change','write' if path in ('/api/restore','/api/restore-preview','/api/backup') else 'read',resources=['metadata'] if dispatch else None):
+   restore=path in ('/api/restore','/api/restore-preview')
+   backup_write=path in ('/api/backup','/api/backup-cleanup')
+   with LEASES.hold('restore' if restore else 'backup' if backup_write else 'http-change','write' if restore or backup_write else 'read',resources=['metadata'] if dispatch else None):
     return self._post()
   except ResourceBusy as error:return self.send({'error':str(error)},status=409)
   finally:
@@ -1584,6 +1586,10 @@ class Handler(BaseHTTPRequestHandler):
    elif path=='/api/backup':return self.send({'ok':True,'name':CORE.backup()})
    elif path=='/api/backup-validate':
     BACKUP_MAINTENANCE.verify(a['name']);return self.send({'ok':True})
+   elif path=='/api/backup-cleanup-preview':
+    return self.send(BACKUP_MAINTENANCE.cleanup_preview(a.get('keep'),a.get('limit_mb')))
+   elif path=='/api/backup-cleanup':
+    return self.send(BACKUP_MAINTENANCE.cleanup(a.get('keep'),a.get('limit_mb'),a.get('digest')))
    elif path in ('/api/restore','/api/restore-preview'):
     preview=path=='/api/restore-preview'
     if ARTWORK.status['running']:raise ValueError('请等待剧照下载完成后再恢复备份')

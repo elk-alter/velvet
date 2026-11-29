@@ -1,4 +1,11 @@
-param([ValidateSet('start','open','stop','restart','status','rollback')][string]$Action = 'open')
+param(
+    [ValidateSet('start','open','stop','restart','status','rollback','backup-full','verify-full','restore-preview','restore-full')]
+    [string]$Action = 'open',
+    [string]$Archive,
+    [switch]$IncludeCache,
+    [string]$PlanId,
+    [string]$PlanDigest
+)
 
 $ErrorActionPreference = 'Stop'
 $State = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'active.json') | ConvertFrom-Json
@@ -17,6 +24,14 @@ if ($Action -eq 'rollback') {
         $Setup = Join-Path $Controller.program 'windows/setup_velvet.py'
     }
     & $Controller.python $Setup rollback --home $PSScriptRoot
+} elseif ($Action -in 'backup-full','verify-full','restore-preview','restore-full') {
+    if (-not $Archive) { throw 'Supply -Archive with a full backup ZIP path.' }
+    $Operation = @{ 'backup-full' = 'create'; 'verify-full' = 'verify'; 'restore-preview' = 'preview-restore'; 'restore-full' = 'restore' }[$Action]
+    $Backup = Join-Path $Current.program 'full_backup.py'
+    $Arguments = @($Backup, $Operation, '--data', $Current.data, '--archive', $Archive)
+    if ($IncludeCache) { $Arguments += '--include-cache' }
+    if ($PlanId -or $PlanDigest) { $Arguments += @('--plan-id', $PlanId, '--plan-digest', $PlanDigest) }
+    & $Current.python @Arguments
 } else {
     $Control = Join-Path $Current.program 'service_control.py'
     if ($Action -eq 'open') {

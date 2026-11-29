@@ -1,14 +1,17 @@
 import json
 import os
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
+import time
+from contextlib import closing
 from pathlib import Path
 from . import ROOT
 from urllib.request import urlopen
-from service_control import local_instance, stop
+from service_control import LOCAL_HTTP, local_instance, stop
 
 
 class ServiceControlTests(unittest.TestCase):
@@ -43,6 +46,64 @@ class ServiceControlTests(unittest.TestCase):
             data = Path(temp)
             (data/'runtime-instance.json').write_text(json.dumps({'url': 'http://example.invalid', 'token': 'fixture', 'pid': 1}))
             with self.assertRaises(ValueError):local_instance(data)
+
+    def test_occupied_port_and_unclean_shutdown_recover_only_after_owner_exits(self):
+        with tempfile.TemporaryDirectory() as directory:
+            data = Path(directory).resolve() / 'data'
+            data.mkdir()
+            (data / 'settings.json').write_text('{"auto_scrape":false,"online":false}', encoding='utf-8')
+            env = dict(os.environ, VELVET_SERVER='0', VELVET_BIND='127.0.0.1', VELVET_DATA=str(data), PYTHONUTF8='1')
+            with socket.socket() as blocker:
+                blocker.bind(('127.0.0.1', 0))
+                blocker.listen()
+                port = blocker.getsockname()[1]
+                command = [sys.executable, str(ROOT / 'app.py'), '--no-browser', '--port', str(port)]
+                blocked = subprocess.run(command, env=env, capture_output=True, timeout=12)
+                self.assertNotEqual(blocked.returncode, 0)
+                self.assertIn('端口'.encode(), blocked.stderr)
+                self.assertFalse((data / 'runtime-instance.json').exists())
+
+            def boot():
+                process = subprocess.Popen(command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                processes.append(process)
+                until = time.monotonic() + 10
+                while time.monotonic() < until and process.poll() is None:
+                    try:
+                        if local_instance(data)['pid'] == process.pid:
+                            return process
+                    except (OSError, ValueError):
+                        pass
+                    time.sleep(.12)
+                self.fail('Test child did not reach a verified health endpoint')
+
+            old_claim = 'synthetic-crashed-reader'
+            processes = []
+            try:
+                primary = boot()
+                with closing(sqlite3.connect(data / 'library.db')) as connection, connection:
+                    connection.execute('INSERT INTO resource_claims VALUES(?,?,?,?)', (old_claim, 'playback', 'read', time.time()))
+                    connection.execute('INSERT INTO resource_scopes VALUES(?,?)', (old_claim, '*'))
+                contender = subprocess.run(command, env=env, capture_output=True, timeout=12)
+                self.assertIn(b'Data directory is owned', contender.stderr)
+                with closing(sqlite3.connect(data / 'library.db')) as connection:
+                    self.assertIsNotNone(connection.execute('SELECT 1 FROM resource_claims WHERE owner=?', (old_claim,)).fetchone())
+                primary.kill()
+                primary.wait(timeout=10)
+                self.assertTrue((data / 'runtime-instance.json').exists())
+                restarted = boot()
+                self.assertNotEqual(restarted.pid, primary.pid)
+                with closing(sqlite3.connect(data / 'library.db')) as connection:
+                    for table in ('resource_claims', 'resource_scopes'):
+                        self.assertIsNone(connection.execute('SELECT 1 FROM ' + table + ' WHERE owner=?', (old_claim,)).fetchone())
+                with LOCAL_HTTP.open(f'http://127.0.0.1:{port}/api/library/query', timeout=5) as response:
+                    self.assertEqual(response.status, 200)
+                stop(data, 15)
+                self.assertEqual(restarted.wait(timeout=10), 0)
+            finally:
+                for process in processes:
+                    if process.poll() is None:
+                        process.terminate()
+                        process.wait(timeout=10)
 
 
 class StopTimeoutTests(unittest.TestCase):

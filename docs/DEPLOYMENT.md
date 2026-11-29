@@ -10,6 +10,17 @@ Beta.1 Windows 候选提供 `velvet-*-windows.zip`。安装前准备 Windows 上
 
 已有片库升级时请选择包含 `library.db` 的资料目录。旧源码安装还可填写旧程序目录。安装器在依赖准备完成后安全停止旧实例，复制资料并在新副本上迁移。健康检查及首页通过后切换日常入口。升级前资料和旧程序保留，可运行 `Velvet.cmd rollback` 确认切回；升级期间的资料副本仍在磁盘上。新增物理整理操作后，需要先完成文件日志对账再回滚。回滚不会移动或删除视频。
 
+完整离线备份包含主库、内置刮削库、设置及整理对账资料。备份时可使用 `-IncludeCache` 加入图片缓存。选择独立于数据目录的 ZIP 路径，维护命令如下。
+
+```powershell
+.\Velvet.cmd stop
+.\Velvet.cmd backup-full -Archive "D:\Backups\velvet-full.zip" -IncludeCache
+.\Velvet.cmd verify-full -Archive "D:\Backups\velvet-full.zip"
+.\Velvet.cmd start
+```
+
+恢复前同样停止服务。有文件整理历史时，先执行 `restore-preview -Archive <ZIP>` 并审阅回执，再用 `restore-full -Archive <ZIP> -PlanId <ID> -PlanDigest <摘要>` 恢复。主库只有元数据变更时，可以直接从已校验的 ZIP 恢复。完整备份可能包含来源凭据，应私下保存。局域网证书信任随本机配置保留在升级副本，跨机器从完整备份恢复时重新启用和配对。
+
 ## Docker 与 NAS
 
 要求目标设备支持 Docker Compose v2。使用源码中附带的 Dockerfile 在设备上构建。建议先准备一个只有合成媒体的独立共享目录和空数据目录。

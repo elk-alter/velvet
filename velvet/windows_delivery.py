@@ -196,8 +196,10 @@ def install(source, home, data, port, *, previous_program=None, wheelhouse=None)
             service(slot, 'start')
             url = verify_service(slot)
             for name in ('Velvet.cmd', 'Control-Velvet.ps1'):
-                if not (home / name).exists():
-                    shutil.copy2(source / 'windows' / name, home / name)
+                launcher = home / name
+                staged = launcher.with_suffix(launcher.suffix + '.new')
+                shutil.copy2(source / 'windows' / name, staged)
+                staged.replace(launcher)
             activate(home, slot, previous)
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
             if starting and instance(target):

@@ -161,11 +161,57 @@ async function renderBackupSettings(){
    <p class="muted">在线备份包含主片库、偏好和配置。含独立刮削库与可选图片缓存的完整备份由主机端离线维护工具创建。</p>
    <button class="accent" onclick="createBackup()">创建在线备份</button>
   </section>
+  ${data.can_cleanup?`<section class="settingsSection">
+   <h3>容量清理</h3>
+   <p class="muted">只清理已预览的旧自动备份与可再生成的本地截图。手动备份、最近校验通过的备份、海报、剧照及原视频均保留。</p>
+   <form id="backupCleanupForm">
+    <div class="row"><label>保留最近几份自动备份 <input name="keep" type="number" min="1" max="365" placeholder="例如 7"></label>
+    <label>本地截图容量上限（MiB） <input name="capacity" type="number" min="0" max="1000000" placeholder="例如 2048"></label></div>
+    <button type="submit">预览清理范围</button>
+   </form><p id="backupCleanupStatus" role="status"></p><div id="backupCleanupPlan"></div>
+  </section>`:''}
   <section class="settingsSection"><h3>已有在线备份</h3>
    ${data.backups.map(backup=>`<div class="folder"><div><strong>${esc(backup.name)}</strong><small>${esc(bytes(backup.size))}</small></div><div class="row">
     <button data-name="${esc(backup.name)}" onclick="verifyBackup(this)">校验</button>
     <button data-name="${esc(backup.name)}" onclick="restoreBackup(this.dataset.name)">校验并恢复</button></div></div>`).join('')||'<p class="muted">尚无备份</p>'}
   </section>`);
+ if(data.can_cleanup)wireBackupCleanup(bytes);
+}
+
+function wireBackupCleanup(formatBytes){
+ const form=$('backupCleanupForm'),status=$('backupCleanupStatus'),container=$('backupCleanupPlan');
+ const route=managerRouteEpoch;
+ const number=field=>field.value===''?null:Number(field.value);
+ form.oninput=()=>{container.replaceChildren();status.textContent=''};
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  const button=event.submitter;
+  const selection={keep:number(form.elements.keep),limit_mb:number(form.elements.capacity)};
+  container.replaceChildren();
+  if(selection.keep===null&&selection.limit_mb===null){status.textContent='填写至少一项以预览';return}
+  button.disabled=true;
+  status.textContent='正在核对备份及截图…';
+  try{
+   const plan=await api('/api/backup-cleanup-preview',selection);
+   if(route!==managerRouteEpoch||selection.keep!==number(form.elements.keep)||selection.limit_mb!==number(form.elements.capacity))return;
+   status.textContent=plan.count?`本次可清理 ${plan.snapshots} 份自动备份和 ${plan.count-plan.snapshots} 张截图，预计释放 ${formatBytes(plan.bytes)}。`:'没有符合条件的文件';
+   if(!plan.count)return;
+   const files=document.createElement('ul');
+   for(const name of plan.examples){const item=document.createElement('li');item.textContent=name;files.append(item)}
+   const apply=document.createElement('button');
+   apply.type='button';apply.textContent='确认清理本批文件';
+   apply.onclick=async()=>{
+    apply.disabled=true;
+    try{
+     const result=await api('/api/backup-cleanup',{...selection,digest:plan.digest});
+     toast(`清理 ${result.removed} 个文件，释放 ${formatBytes(result.bytes)}${result.skipped?`，${result.skipped} 个文件已跳过`:''}`);
+     if(route===managerRouteEpoch)await goManage('backups',{}, {replace:true});
+    }catch(error){if(route===managerRouteEpoch){status.textContent=error.message;container.replaceChildren()}}
+   };
+   container.append(files,apply);
+  }catch(error){if(route===managerRouteEpoch)status.textContent=error.message}
+  finally{button.disabled=false}
+ };
 }
 async function verifyBackup(button){
  const ticket=managerRouteEpoch;
