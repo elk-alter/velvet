@@ -32,7 +32,7 @@ const DirectoryPicker=(()=>{
   if(dialog.open)return;
   session={...options,opener:document.activeElement};page=null;pending=false;
   $('directoryPickerTitle').textContent=options.register?'添加盘点目录':options.title||'选择目录';
-  $('directoryNative').hidden=Boolean(library.server_mode);$('directoryPath').value='';
+  $('directoryNative').hidden=Boolean(library.server_mode||library.lan_owner);$('directoryPath').value='';
   $('directoryCurrent').textContent='';$('directoryEntries').replaceChildren();resetConfirm();
   if(!dialog.querySelector('.privacyToggle')&&typeof privacyButton==='function')dialog.querySelector('.dialogChrome').append(privacyButton());
   dialog.showModal();browse(options.start||'');

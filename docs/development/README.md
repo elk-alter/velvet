@@ -19,6 +19,6 @@
 |发布与运行|[发布流程](../RELEASING.md)、[部署与回滚](../DEPLOYMENT.md)|[已发布功能](../FEATURES.md)、[用户指南](../USAGE.md)、[硬盘整理操作](../ALPHA6-OPERATIONS.md)|
 |开发接力|[当前接力](../HANDOFF.md)、[Velvet 开发 Skill](../../skills/velvet-development/SKILL.md)|[接力模板](../../skills/velvet-development/references/handoff-template.md)|
 
-开发使用 Python 3.10+、Git 和 Node.js。内置刮削及完整测试安装 requirements.txt，OCR 使用可选 requirements-vision.txt，媒体探测与合成播放需要 FFmpeg/ffprobe。Node.js 用于开发检查。CI 配置目前是 [示例](../ci.example.yml)，未启用自动合并门禁。
+开发使用 Python 3.10+、Git 和 Node.js。内置刮削及完整测试安装 requirements.txt，OCR 使用可选 requirements-vision.txt，媒体探测与合成播放需要 FFmpeg/ffprobe。Node.js 用于开发检查。Beta.1 的 [检查工作流](../../.github/workflows/checks.yml) 运行 Windows/Linux 回归和 Windows 浏览器验收。
 
 文档随变更维护。范围与验收更新版本需求，实测结果更新台账并链接证据，接口和设计取舍进入对应模块文档。用户行为变化同步功能与用法，版本历史保留当时结论。贡献入口见 [贡献指南](../../CONTRIBUTING.md)。

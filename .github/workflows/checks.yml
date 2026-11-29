@@ -1,0 +1,67 @@
+name: Source checks
+on:
+  push:
+    branches: [main, beta.1]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    name: ${{ matrix.os }} / Python ${{ matrix.python }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-latest, python: '3.10'}
+          - {os: ubuntu-latest, python: '3.12'}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    env:
+      PYTHONUTF8: '1'
+      PYTHONUNBUFFERED: '1'
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+      - name: Install test dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Check source files and documentation
+        run: python scripts/release.py --check
+      - name: Run the full test suite
+        run: |
+          python -m unittest discover -s tests -t . -v 2>&1 | Tee-Object -FilePath suite.log
+          exit $LASTEXITCODE
+      - name: Prepare Windows browser checks
+        if: runner.os == 'Windows'
+        run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          npm install --no-save --package-lock=false playwright@1.65.1
+      - name: Check LAN login and remote operation in Edge
+        if: runner.os == 'Windows'
+        env:
+          VELVET_BROWSER_CHANNEL: msedge
+        run: |
+          python scripts/check_lan_browser.py 2>&1 | Tee-Object -FilePath browser.log
+          exit $LASTEXITCODE
+      - name: Upload verification logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: checks-${{ matrix.os }}-${{ matrix.python }}-${{ github.sha }}
+          path: |
+            suite.log
+            browser.log
+          if-no-files-found: ignore

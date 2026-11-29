@@ -10,6 +10,7 @@ from velvet.media_naming import fallback_title, generic_name
 from velvet.local_media_access import (directory_roots,directory_page,local_directory,playback_info,subtitle_files,read_subtitle,
                                 server_media_location,server_media_status)
 from velvet.runtime_config import load_runtime, diagnostics
+from velvet.lan_runtime import LanRuntime
 RUNTIME=load_runtime(sys.argv[1:] if __name__=='__main__' else ())
 ROOT=Path(__file__).resolve().parent
 WEB=ROOT/'web'
@@ -52,6 +53,7 @@ if __name__=='__main__':
 DB_REVISION=0
 DB_MUTEX=threading.RLock()
 SHUTTING_DOWN=threading.Event()
+LAN=LanRuntime()
 POST_LEASE=threading.Lock();ACTIVE_POSTS=0
 SCAN_CANCEL=threading.Event();SYNC_CANCEL=threading.Event();DUP_CANCEL=threading.Event();RESTORING=threading.Event()
 DB=DATA/'library.db'; LOCK=threading.Lock(); TOKEN=secrets.token_urlsafe(32)
@@ -933,6 +935,46 @@ def browser_context():
 
 class Handler(BaseHTTPRequestHandler):
  def log_message(self,*a):pass
+ def lan_sessions(self):
+  return getattr(self.server,'lan_sessions',None)
+ def end_headers(self):
+  if self.lan_sessions() is not None:
+   self.send_header('Cache-Control','private, no-store')
+   # Same-origin forms retain their Origin header while outside sites get no referrer.
+   self.send_header('Referrer-Policy','same-origin')
+   self.send_header('X-Frame-Options','DENY')
+  super().end_headers()
+ def lan_redirect(self,path,cookie=None):
+  self.send_response(303);self.send_header('Location',path);self.send_header('Content-Length','0')
+  if cookie is not None:self.send_header('Set-Cookie',cookie)
+  self.end_headers()
+ def lan_login(self,failed=False):
+  feedback='<p role="alert">账号或密码不正确，尝试过多时请稍后重试。</p>' if failed else ''
+  page=(WEB/'lan-login.html').read_text('utf-8').replace('{{feedback}}',feedback)
+  self.send(page.encode('utf-8'),'text/html; charset=utf-8',401 if failed else 200)
+ def lan_post(self,path,sessions):
+  if self.headers.get('Host')!=self.server.host or self.headers.get('Origin')!=self.server.origin:
+   self.send({},status=403);self.finish_rejected_post();return False
+  if path=='/api/lan/session':
+   try:
+    length=int(self.headers.get('Content-Length','0'))
+    if not 1<=length<=4096 or self.headers.get_content_type()!='application/x-www-form-urlencoded':
+     raise ValueError('Invalid login form')
+    fields=parse_qs(self.rfile.read(length).decode('utf-8'),strict_parsing=True,max_num_fields=2)
+    if set(fields)!={'username','password'} or any(len(values)!=1 for values in fields.values()):
+     raise ValueError('Invalid credentials')
+    token=sessions.sign_in(self.client_address[0],fields['username'][0],fields['password'][0])
+   except (ValueError,UnicodeError):
+    token=None
+   if token:
+    sessions.revoke(self.headers.get('Cookie'))
+    self.lan_redirect('/',sessions.cookie(token))
+   else:self.lan_login(failed=True)
+   return False
+  if path=='/api/lan/logout':
+   sessions.revoke(self.headers.get('Cookie'));self.lan_redirect('/lan-login',sessions.cookie())
+   return False
+  return True
  def send(self,data,kind='application/json',status=200):
   if not isinstance(data,bytes):data=json.dumps(data,ensure_ascii=False).encode()
   try:
@@ -945,14 +987,24 @@ class Handler(BaseHTTPRequestHandler):
   if not r:raise ValueError('视频记录不存在')
   return dict(r)
  def authorize(self):
+  sessions=self.lan_sessions()
+  if sessions is not None:
+   if self.headers.get('Host')!=self.server.host:self.send({},status=403);return False
+   if sessions.authenticated(self.headers.get('Cookie')):return True
+   if self.command=='GET' and urlparse(self.path).path=='/':self.lan_redirect('/lan-login')
+   else:self.send({},status=401)
+   return False
   if not NAS:return True
   expected=b'Basic '+base64.b64encode((USER+':'+PASSWORD).encode())
   if hmac.compare_digest(self.headers.get('Authorization','').encode('latin-1'),expected):return True
   self.send_response(401);self.send_header('WWW-Authenticate','Basic realm="Velvet", charset="UTF-8"');self.send_header('Content-Length','0');self.end_headers();return False
  def do_GET(self):
-  if not self.authorize():return
-  if not NAS and not RUNTIME.accepts_host(self.headers.get('Host')):return self.send({},status=403)
   path=urlparse(self.path).path
+  if self.lan_sessions() is not None and path=='/lan-login':
+   if self.headers.get('Host')!=self.server.host:return self.send({},status=403)
+   return self.lan_login()
+  if not self.authorize():return
+  if not NAS and self.lan_sessions() is None and not RUNTIME.accepts_host(self.headers.get('Host')):return self.send({},status=403)
   try:
    if path in UI_ASSETS:
     filename,kind=UI_ASSETS[path]
@@ -1010,7 +1062,11 @@ class Handler(BaseHTTPRequestHandler):
     with db() as c:return self.send(GOVERNANCE.tag_config(c)|{'can_undo':bool(catalog_record(c,'tag_governance_undo',None))})
    if path=='/api/actor-governance':
     with db() as c:return self.send({'aliases':actor_state(c)['aliases'],'can_undo':bool(catalog_record(c,'actor_identity_undo',None))})
-   if path=='/api/context':return self.send(browser_context())
+   if path=='/api/context':
+    context=browser_context()
+    if self.lan_sessions() is not None:context['lan_owner']=True
+    return self.send(context)
+   if path=='/api/lan/status' and not NAS and self.lan_sessions() is None:return self.send(LAN.status())
    if path=='/api/library/lookup':return self.send(BROWSE.lookup(parse_qs(urlparse(self.path).query).get('code',[''])[0]))
    if path=='/api/library/relationship-options':return self.send(BROWSE.relationship_options(parse_qs(urlparse(self.path).query).get('q',[''])[0]))
    if path=='/api/library/query-progress':return self.send(BROWSE.progress())
@@ -1148,6 +1204,8 @@ class Handler(BaseHTTPRequestHandler):
   except Exception as e:self.send({'error':str(e)},status=400)
  def do_POST(self):
   global ACTIVE_POSTS
+  sessions=self.lan_sessions()
+  if sessions is not None and not self.lan_post(urlparse(self.path).path,sessions):return
   if not self.authorize():
    self.finish_rejected_post()
    return
@@ -1196,6 +1254,15 @@ class Handler(BaseHTTPRequestHandler):
     if stopping_busy(own_posts=1):return self.send({'ok':False,'waiting':True})
     self.send({'ok':True,'waiting':False});threading.Thread(target=self.server.shutdown,daemon=True).start();return
    if SHUTTING_DOWN.is_set() and path!='/api/task-cancel':raise ValueError('服务正在安全停止，请稍后操作')
+   if path=='/api/lan/control':
+    if NAS or self.lan_sessions() is not None or not RUNTIME.accepts_host(self.headers.get('Host')):
+     return self.send({},status=403)
+    if a.get('action')=='stop':LAN.stop()
+    elif a.get('action')=='start':
+     LAN.start(Handler,address=a.get('address'),port=a.get('port'),certificate=a.get('certificate'),
+               private_key=a.get('private_key'),username=a.get('username'),password=a.get('password'))
+    else:raise ValueError('局域网操作无效')
+    return self.send(LAN.status())
    if path.startswith('/api/storage/') and RESTORING.is_set():raise ValueError('恢复中，请稍后操作')
    if NAS:
     if path.startswith('/api/organization/') and path not in ('/api/organization/selection-review','/api/organization/prefer'):
@@ -1791,6 +1858,7 @@ if __name__=='__main__':
  try:server.serve_forever()
  except KeyboardInterrupt:pass
  finally:
+  LAN.stop()
   ORGANIZATION.stop()
   if ORGANIZATION.thread:ORGANIZATION.thread.join(10)
   server.server_close()

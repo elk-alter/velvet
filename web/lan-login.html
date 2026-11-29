@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>登录 Velvet</title>
+<style>
+  :root { color-scheme: light dark; font: 16px system-ui, sans-serif; }
+  body { display: grid; min-height: 100vh; align-items: center; margin: 0; }
+  main { width: min(24rem, calc(100% - 3rem)); margin: 2rem auto; }
+  h1 { margin: 0; font-size: 2rem; }
+  label, input { display: block; }
+  label { margin: 1.25rem 0 .35rem; }
+  input, button { box-sizing: border-box; width: 100%; font: inherit; padding: .75rem; border-radius: .65rem; }
+  button { margin-top: 1.5rem; border: none; color: white; background: #5947a7; cursor: pointer; }
+  :focus-visible { outline: 2px solid #8369d1; outline-offset: 3px; }
+</style>
+<body>
+<main>
+  <h1>登录 Velvet</h1>
+  <p>使用主机为你设置的管理员账号。</p>
+  {{feedback}}
+  <form method="post" action="/api/lan/session">
+    <label for="username">账号</label>
+    <input id="username" name="username" autocomplete="username" required maxlength="64">
+    <label for="password">密码</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="128">
+    <button type="submit">登录</button>
+  </form>
+</main>
+</body>
+</html>

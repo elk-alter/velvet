@@ -40,7 +40,7 @@ def check():
             raise ValueError(f'Credential pattern found: {relative}')
         if relative.suffix == '.py':
             compile(source, str(relative), 'exec')
-        if relative.suffix == '.js':
+        if relative.suffix in {'.js', '.cjs'}:
             subprocess.run(['node', '--check', str(path)], check=True, cwd=ROOT)
         if relative.suffix == '.md':
             for target in re.findall(r'!?\[[^\]]*\]\(([^\s)]+)', source):
@@ -62,6 +62,8 @@ def check():
     assets = next(ast.literal_eval(node.value) for node in tree.body
                   if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'UI_ASSETS' for t in node.targets))
     tracked = {p.as_posix() for p in paths}
+    if 'web/lan-login.html' not in tracked:
+        raise ValueError('LAN login page missing from Git')
     dockerfile = (ROOT / 'Dockerfile').read_text('utf-8')
     if not any(line.split() == ['COPY', 'web/', './web/'] for line in dockerfile.splitlines()):
         raise ValueError('Dockerfile must copy the web directory')

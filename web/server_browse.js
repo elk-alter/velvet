@@ -64,6 +64,13 @@ const serverBrowse=(()=>{
   const managerActive=()=>window.managerNavigationState?.route||new URL(location.href).searchParams.has('manage');
   if(!data&&!actorsView&&!managerActive())showLoadingProgress(true);
   const context=await get('/api/context');library={...library,...context,_paged:true};token=context.token;updateLibraryChrome();
+  if(context.lan_owner&&!$('lanLogout')){
+   const form=document.createElement('form');
+   form.id='lanLogout';form.method='post';form.action='/api/lan/logout';
+   const button=document.createElement('button');
+   button.type='submit';button.textContent='退出局域网登录';
+   form.append(button);document.querySelector('aside').append(form);
+  }
   if(managerActive()){showLoadingProgress(false);return}
   restoreInitialView();clearTimeout(timer);if(actorsView){showLoadingProgress(false);await loadActors();return}
   if(!force&&data&&JSON.stringify(criteria())===scope&&data.offset===(page-1)*pageSize&&data.limit===pageSize){
