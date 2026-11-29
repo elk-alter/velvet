@@ -213,7 +213,8 @@ if($request.action -eq 'deny') {
 
     def test_path_length_uses_utf16_units_including_non_bmp_names(self):
         from velvet.organization_preflight import path_conflicts,path_units,valid_component
-        target=self.target/('\U0001f3ac'*100)/'one.mp4'
+        count = (240 - path_units(self.target / 'x' / 'one.mp4')) // 2 + 2
+        target=self.target/('\U0001f3ac'*count)/'one.mp4'
         self.assertLess(len(str(target)),240);self.assertGreater(path_units(target),240)
         self.assertIn('long_path',path_conflicts(target,set()))
         self.assertTrue(valid_component('.ordinary-hidden'))

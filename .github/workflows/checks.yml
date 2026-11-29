@@ -34,7 +34,7 @@ jobs:
         with:
           node-version: '22'
       - name: Install test dependencies
-        run: python -m pip install -r requirements.txt
+        run: python -m pip install -r requirements.txt -r requirements-lan.txt
       - name: Check source files and documentation
         run: python scripts/release.py --check
       - name: Run the full test suite

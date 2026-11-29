@@ -1,3 +1,4 @@
+import os
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -19,6 +20,7 @@ class CleanupTests(unittest.TestCase):
         self.assertEqual(result['state'],'cancelled')
         return Path(result['steps'][0]['details']['temporary'])
 
+    @unittest.skipUnless(os.name == 'nt', 'Verified removal requires Windows file handles')
     def test_confirmed_owned_fragment_removal_and_resume(self):
         temporary=self.stopped_copy();cleanup=CopyCleanup(self.jobs)
         plan=cleanup.preview(self.job);self.assertEqual(plan['bytes'],15)
@@ -26,6 +28,17 @@ class CleanupTests(unittest.TestCase):
         self.assertFalse(temporary.exists());self.assert_source()
         self.jobs.resume(self.job)
         self.assertEqual(CopyExecutor(self.jobs,self.bind).run(self.job)['state'],'done')
+
+    @unittest.skipIf(os.name == 'nt', 'Other platforms must retain fragments')
+    def test_confirmed_cleanup_retains_fragment_where_verified_removal_is_unavailable(self):
+        temporary = self.stopped_copy()
+        original = temporary.read_bytes()
+        cleanup = CopyCleanup(self.jobs)
+        plan = cleanup.preview(self.job)
+        with self.assertRaisesRegex(OSError, 'not validated on this platform'):
+            cleanup.clean(self.job, plan['digest'])
+        self.assertEqual(temporary.read_bytes(), original)
+        self.assert_source()
 
     def test_changed_or_replaced_fragment_is_never_removed(self):
         temporary=self.stopped_copy();cleanup=CopyCleanup(self.jobs);plan=cleanup.preview(self.job)
@@ -35,6 +48,7 @@ class CleanupTests(unittest.TestCase):
         self.assertEqual(cleanup.preview(self.job)['entries'][0]['status'],'review')
         self.assert_source()
 
+    @unittest.skipUnless(os.name == 'nt', 'Verified removal requires Windows file handles')
     def test_final_handle_recheck_rejects_file_replaced_after_path_checks(self):
         temporary=self.stopped_copy();cleanup=CopyCleanup(self.jobs);plan=cleanup.preview(self.job)
         def replace_before_handle(path,record,stamp):
@@ -45,6 +59,7 @@ class CleanupTests(unittest.TestCase):
         self.assertEqual(temporary.read_bytes(),b'external replacement')
         with self.db() as c:self.assertFalse(c.execute('SELECT 1 FROM organization_maintenance').fetchone())
 
+    @unittest.skipUnless(os.name == 'nt', 'Verified removal requires Windows file handles')
     def test_previous_fragment_is_cleanable_after_success_without_removing_target(self):
         temporary=self.stopped_copy();self.jobs.resume(self.job)
         self.assertEqual(CopyExecutor(self.jobs,self.bind).run(self.job)['state'],'done')
@@ -70,6 +85,7 @@ class CleanupTests(unittest.TestCase):
             c.execute('UPDATE organization_jobs SET payload=?,state=? WHERE id=?',(json.dumps(payload),'cancelled',self.job))
         self.assertEqual(CopyCleanup(self.jobs).preview(self.job)['entries'],[])
 
+    @unittest.skipUnless(os.name == 'nt', 'Verified removal requires Windows file handles')
     def test_uncertain_previous_fragment_is_retained_in_log_when_current_is_cleaned(self):
         previous=self.stopped_copy();self.jobs.resume(self.job)
         current=self.stopped_copy();previous.write_bytes(b'changed outside the task')

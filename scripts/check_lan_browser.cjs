@@ -5,6 +5,18 @@ const {chromium} = require('playwright');
   const channel = process.env.VELVET_BROWSER_CHANNEL;
   const browser = await chromium.launch(channel ? {channel, headless:true} : {headless:true});
   try {
+    const local = await browser.newPage();
+    await local.goto(process.env.VELVET_TEST_LOCAL + '/?manage=lan');
+    await local.getByLabel('网卡和地址').selectOption('127.0.0.1');
+    await local.getByLabel('端口').fill(process.env.VELVET_TEST_PORT);
+    await local.getByLabel('管理员账号').fill(process.env.VELVET_TEST_USER);
+    await local.getByLabel('管理员密码').fill(process.env.VELVET_TEST_PASSWORD);
+    await local.getByRole('button',{name:'启用 HTTPS 访问'}).click();
+    await local.getByText('局域网已启用',{exact:true}).waitFor();
+    await local.getByAltText('局域网连接地址二维码').waitFor();
+    const certificate = await local.request.get(process.env.VELVET_TEST_LOCAL + '/api/lan/certificate');
+    assert.equal(certificate.status(),200);
+    assert.equal(certificate.headers()['content-type'],'application/x-x509-ca-cert');
     const page = await browser.newPage({viewport:{width:390,height:844}, ignoreHTTPSErrors:true});
     await page.goto(process.env.VELVET_TEST_ADDRESS);
     await page.getByRole('heading', {name:'登录 Velvet'}).waitFor();
@@ -32,7 +44,10 @@ const {chromium} = require('playwright');
     await page.getByRole('button',{name:'退出局域网登录'}).click();
     await page.getByRole('heading',{name:'登录 Velvet'}).waitFor();
     assert.equal(await page.evaluate(async () => (await fetch('/api/context')).status),401);
-    console.log('Verified login, playback, owner settings, backup and logout at a 390 px viewport.');
+    await local.getByRole('button',{name:'关闭访问'}).click();
+    await local.getByRole('button',{name:'启用 HTTPS 访问'}).waitFor();
+    await assert.rejects(page.request.get(process.env.VELVET_TEST_ADDRESS));
+    console.log('Verified local setup and closure, certificate & QR, 390 px owner login, playback, settings, backup and logout.');
   } finally {
     await browser.close();
   }

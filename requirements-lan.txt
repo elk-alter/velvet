@@ -1,0 +1,3 @@
+# Optional dependencies for setup of the Windows HTTPS listener.
+cryptography>=50.0.2,<51
+qrcode==8.2

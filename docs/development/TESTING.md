@@ -10,7 +10,7 @@ git diff --check
 
 从仓库根目录运行命令。定向测试使用 `tests.test_模块名`。旧版本 Git 标签中保留旧目录和当时的命令。
 
-Beta.1 局域网管理员回归使用 `python -m unittest tests.test_lan_owner`。使用 Windows Edge 做 390px 浏览器验证时，需要 Node.js、带 libx264 的 FFmpeg、OpenSSL（Windows 可使用 Git 自带版本）和 Playwright 1.65.1。设置 `VELVET_BROWSER_CHANNEL=msedge` 后执行 `python scripts/check_lan_browser.py`。浏览器使用隔离的回环实例和临时证书，HTTP 测试另行校验该证书。独立设备的网络和证书流程按实际设备完成。 [局域网验收](../LAN-ACCESS-REQUIREMENTS.md)
+Beta.1 局域网管理员回归使用 `python -m unittest tests.test_lan_owner`。管理证书与二维码验证需先安装 `requirements-lan.txt`。使用 Windows Edge 做 390px 浏览器验证时，需要 Node.js、带 libx264 的 FFmpeg、OpenSSL（Windows 可使用 Git 自带版本）和 Playwright 1.65.1。设置 `VELVET_BROWSER_CHANNEL=msedge` 后执行 `python scripts/check_lan_browser.py`。浏览器使用隔离的回环实例、合成网卡记录和临时证书，HTTP 测试另行校验该证书。独立设备的网络和证书流程按实际设备完成。 [局域网验收](../LAN-ACCESS-REQUIREMENTS.md)
 
 release.py只检查Git跟踪/暂存文件；新增文件需先加入Git。它检查Python/JS语法、部分隐私模式、文档本地链接、静态资源与Docker、版本记录，不运行后端测试，也不替代人工秘密审查或浏览器验证。无需每次变更重复完整发布流程；按影响选检查，正式发布再完成全套。
 

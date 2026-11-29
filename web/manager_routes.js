@@ -5,7 +5,7 @@ const managerRenderers={libraries:showMediaLibraries,tasks:showTaskCenter,source
 const managerRouteInfo={
  libraries:{group:'libraries',title:'媒体库'},'library-files':{group:'libraries',title:'媒体库文件',parent:'libraries'},'library-edit':{group:'libraries',title:'配置媒体库',parent:'libraries'},'library-new':{group:'libraries',title:'添加媒体库',parent:'libraries'},duplicates:{group:'libraries',title:'重复检查'},review:{group:'libraries',title:'待处理与文件质量'},storage:{group:'storage',title:'硬盘管理'},'storage-reconnect':{group:'storage',title:'重连盘点位置'},'storage-files':{group:'storage',title:'硬盘文件'},'storage-file':{group:'storage',title:'物理文件详情'},'storage-video':{group:'storage',title:'视频的物理位置'},'organization-plan':{group:'storage',title:'制定整理计划'},'organization-review':{group:'storage',title:'审阅整理预览'},'organization-draft':{group:'storage',title:'确认执行计划'},'organization-tasks':{group:'storage',title:'整理任务'},'organization-task':{group:'storage',title:'整理任务'},'organization-cleanup':{group:'storage',title:'复制暂存清理'},'organization-skip':{group:'storage',title:'跳过文件组'},
  tasks:{group:'scrape',title:'刮削任务'},ledger:{group:'settings',title:'全部后台任务'},sources:{group:'scrape',title:'来源目录'},priorities:{group:'scrape',title:'来源顺序与字段择优',parent:'sources'},sites:{group:'scrape',title:'站点凭据'},connection:{group:'scrape',title:'执行与网络'},network:{group:'scrape',title:'网络检测'},
- people:{group:'settings',title:'演员身份'},general:{group:'settings',title:'常规设置'},rules:{group:'settings',title:'分类规则'},backups:{group:'settings',title:'备份与恢复'}
+ people:{group:'settings',title:'演员身份'},general:{group:'settings',title:'常规设置'},rules:{group:'settings',title:'分类规则'},backups:{group:'settings',title:'备份与恢复'},lan:{group:'settings',title:'局域网访问'}
 };
 const managerGroupNames={storage:'硬盘管理',libraries:'媒体库',scrape:'刮削中心',settings:'设置'};
 const managerParents={'library-files':'libraries','library-edit':'libraries','library-new':'libraries',
@@ -13,7 +13,7 @@ const managerParents={'library-files':'libraries','library-edit':'libraries','li
  'storage-video':'storage-files','organization-plan':'storage-files','organization-review':'organization-plan',
  'organization-draft':'organization-review','organization-tasks':'storage','organization-task':'organization-tasks',
  'organization-cleanup':'organization-task','organization-skip':'organization-task',priorities:'sources'};
-const managerTabs={storage:[['storage','设备与目录'],['storage-files','文件快照'],['organization-tasks','整理任务']],libraries:[['libraries','媒体库'],['duplicates','重复检查'],['review','待处理与质量']],scrape:[['tasks','刮削任务'],['sources','来源与择优'],['sites','站点凭据'],['connection','执行与网络'],['network','网络检测']],settings:[['general','常规'],['rules','分类规则'],['people','演员身份'],['backups','备份恢复'],['ledger','全部后台任务']]};
+const managerTabs={storage:[['storage','设备与目录'],['storage-files','文件快照'],['organization-tasks','整理任务']],libraries:[['libraries','媒体库'],['duplicates','重复检查'],['review','待处理与质量']],scrape:[['tasks','刮削任务'],['sources','来源与择优'],['sites','站点凭据'],['connection','执行与网络'],['network','网络检测']],settings:[['general','常规'],['rules','分类规则'],['people','演员身份'],['backups','备份恢复'],['ledger','全部后台任务'],['lan','局域网访问']]};
 const managerQueryKeys={path:'m_lib',source:'m_source',status:'m_status',reason:'m_reason',search:'m_q',offset:'m_offset',online:'m_online',quality:'m_quality',duplicate:'m_duplicate',sort:'m_sort',directory:'m_directory',snapshot:'m_snapshot',selection_device:'m_sel_device',file:'m_file',video:'m_video',resource_offset:'m_resource',location:'m_location'};
 function managementLocation(){const url=new URL(location.href),raw=url.searchParams.get('manage');if(!raw)return null;const route=Object.hasOwn(managerRouteInfo,raw)?raw:'tasks';return {route,params:Object.fromEntries(Object.entries(managerQueryKeys).map(([key,param])=>[key,url.searchParams.get(param)||'']))}}
 function writeManagementLocation(route,params,replace=false){const url=new URL(location.href);url.searchParams.delete('manage');for(const key of Object.values(managerQueryKeys))url.searchParams.delete(key);if(route){url.searchParams.set('manage',route);for(const [key,param]of Object.entries(managerQueryKeys))if(params[key]!==undefined&&params[key]!==''&&params[key]!==null)url.searchParams.set(param,String(params[key]));}history[replace?'replaceState':'pushState']({...(replace?history.state:{}),velvetManager:route,browseReturn:managerNavigationState.browseReturn,diskFileReturn:managerNavigationState.diskFileReturn||null,managerUp:managerNavigationState.up||null},'',url)}
@@ -78,6 +78,7 @@ async function goManage(route,params={},options={}){
   else if(route==='ledger'){await renderTaskLedger()}
   else if(route==='review'){await renderReviewManager()}
   else if(route==='general'){await renderGeneralSettings()}
+  else if(route==='lan'){await renderLanSettings()}
   else if(route==='rules'){await CatalogTools.tags()}
   else if(route==='people'){await CatalogTools.people()}
   else if(route==='backups'){await renderBackupSettings()}
@@ -146,4 +147,70 @@ async function saveGeneralSettings(){const ticket=managerRouteEpoch;try{await ap
 async function renderBackupSettings(){const data=await managerGet('/api/backups');renderManagerShell('备份与恢复',`<p class="muted">备份主片库、偏好与配置。图片缓存和独立来源缓存库不包含在主片库备份中。</p><button class="accent" onclick="createBackup()">创建备份</button><div>${data.backups.map(backup=>`<div class="folder"><div><strong>${esc(backup.name)}</strong><small>${(backup.size/1048576).toFixed(2)} MB</small></div><button data-name="${esc(backup.name)}" onclick="restoreBackup(this.dataset.name)">校验并恢复</button></div>`).join('')||'<p class="muted">尚无备份</p>'}</div>`)}
 createBackup=async function(){const ticket=managerRouteEpoch;try{const result=await api('/api/backup',{});toast('备份已创建：'+result.name);if(ticket===managerRouteEpoch)goManage('backups',{}, {replace:true})}catch(error){toast(error.message)}};
 const managerExecuteRestore=executeRestore;executeRestore=async function(name,reconciliation){if(await managerExecuteRestore(name,reconciliation)&&managerNavigationState.route==='backups')goManage('backups',{}, {replace:true})};
+
+async function renderLanSettings(){
+ if(library.lan_owner||library.server_mode){
+  renderManagerShell('局域网访问','<section class="settingsSection"><p>请在 Windows 主机上打开本机 Velvet 设置，配置局域网地址和登录账号。</p></section>');
+  return;
+ }
+ const state=await managerGet('/api/lan/setup');
+ const options=(state.interfaces||[]).map(item=>
+  `<option value="${esc(item.address)}" ${item.category==='Private'?'':'disabled'}>${esc(item.name)} · ${esc(item.address)}${item.category==='Private'?'':'（需设为专用网络）'}</option>`).join('');
+ const canEnable=state.dependencies&&state.interfaces.some(item=>item.category==='Private');
+ if(state.running){
+  renderManagerShell('局域网访问',`
+   <section class="settingsSection">
+    <div class="row"><h3>局域网已启用</h3><button type="button" id="lanStop">关闭访问</button></div>
+    <div class="row"><a id="lanAddress" href="${esc(state.address)}" target="_blank" rel="noopener">${esc(state.address)}</a><button type="button" id="lanCopy">复制地址</button></div>
+    <p>让设备连接同一个专用网络，再打开地址或扫码。在客户端首次按系统指引信任证书，然后用管理员账号登录。</p>
+    ${state.fingerprint?`<a href="/api/lan/certificate" download="velvet-lan.cer">下载本次 HTTPS 信任证书</a>
+     <p class="path">证书 SHA-256 ${esc(state.fingerprint)}</p><img class="lanQr" src="/api/lan/qr" alt="局域网连接地址二维码" width="144" height="144">`:''}
+    <p class="muted">连不上时，检查 Windows 防火墙是否允许专用网络的本地子网访问该端口，以及路由器是否隔离了访客设备。</p>
+    <p id="lanStatus" role="status"></p>
+   </section>`);
+  $('lanStop').onclick=()=>submitLanAccess($('lanStop'),{action:'stop'});
+  $('lanCopy').onclick=async()=>{
+   try{await navigator.clipboard.writeText(state.address);$('lanStatus').textContent='地址已复制'}
+   catch(error){$('lanStatus').textContent='无法访问剪贴板，可选中上方地址手动复制'}
+  };
+  return;
+ }
+ renderManagerShell('局域网访问',`
+  <section class="settingsSection">
+   <h3>为同一网络中的设备开启访问</h3>
+   <p>管理员可在另一台设备登录并管理现有片库。</p>
+   ${state.reason||state.network_error?`<p role="status">${esc(state.reason||state.network_error)}</p>`:''}
+   ${state.dependencies?'':'<p>请先安装 requirements-lan.txt 中的局域网组件，再重新打开本页。</p>'}
+   ${state.interfaces.some(item=>item.category==='Private')?'':'<p>未找到可用的 Windows 专用网络。确认 Wi-Fi 受信后，可在 Windows 网络设置将其切换为专用。</p>'}
+   <form id="lanSetup">
+    <div class="row">
+     <label>网卡和地址 <select name="address" required><option value="">选择专用网络</option>${options}</select></label>
+     <label>端口 <input name="port" type="number" min="1" max="65535" value="8766" required></label>
+    </div>
+    <div class="row">
+     <label>管理员账号 <input name="username" value="velvet" maxlength="64" autocomplete="username" required></label>
+     <label>管理员密码 <input name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label>
+    </div>
+    <div class="row"><button type="submit" class="accent" ${canEnable?'':'disabled'}>启用 HTTPS 访问</button><button type="button" onclick="goManage('lan')">重新检查网络</button></div>
+   </form>
+   <p id="lanStatus" role="status"></p>
+  </section>`);
+ $('lanSetup').onsubmit=event=>{
+  event.preventDefault();
+  const fields=event.currentTarget.elements;
+  submitLanAccess(event.submitter,{action:'start-managed',address:fields.address.value,port:Number(fields.port.value),
+   username:fields.username.value,password:fields.password.value});
+ };
+}
+
+async function submitLanAccess(button,payload){
+ const ticket=managerRouteEpoch;
+ button.disabled=true;$('lanStatus').textContent='正在处理…';
+ try{
+  await api('/api/lan/control',payload);
+  if(ticket===managerRouteEpoch)await goManage('lan',{}, {replace:true});
+ }catch(error){
+  if(ticket===managerRouteEpoch)$('lanStatus').textContent=error.message;
+ }finally{button.disabled=false}
+}
 function improveConnectionSections(){const engine=$('hubEngine');if(!engine)return;const proxy=$('hubProxy').closest('label'),url=$('hubUrl').closest('label'),credential=$('hubToken').closest('label');const update=()=>{const native=engine.value==='builtin';proxy.hidden=!native;url.hidden=native;credential.hidden=native};engine.addEventListener('change',update);update();const cfg=library.settings;const advanced=document.createElement('details');advanced.className='settingsSection';advanced.innerHTML=`<summary>高级：扫描时补充 JSON 资料接口</summary><p class="muted">仅用于目录扫描的补充资料查询；日常刮削请使用来源目录。</p><label><input type="checkbox" id="advancedOnline" ${cfg.online?'checked':''}>启用补充接口</label><label>HTTPS 地址（包含 {code}）<input id="advancedProvider" value="${esc(cfg.provider||'')}"></label><label>Bearer API Key<input type="password" autocomplete="new-password" id="advancedKey" placeholder="留空保留现有值"></label>`;$('managerView').querySelector('.managerBody').append(advanced);const paragraph=$('managerView').querySelector('.managerBody>p:last-child');if(paragraph)paragraph.textContent='只有选择 Amane 完整引擎时才需要 Amane 地址和 Token。内置引擎的来源、凭据和网络检测都在本中心配置。'}

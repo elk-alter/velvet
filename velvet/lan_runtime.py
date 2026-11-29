@@ -1,17 +1,19 @@
 """An explicitly enabled HTTPS listener and its independent browser sessions."""
 
+import errno
 import hashlib
 from http.cookies import CookieError, SimpleCookie
 from http.server import ThreadingHTTPServer
+from importlib.util import find_spec
 from ipaddress import IPv4Address, IPv4Network
 import json
 import os
 import secrets
 import socket
-import ssl
 import subprocess
-from threading import BoundedSemaphore, Lock, Thread
+from threading import BoundedSemaphore, Event, Lock, Thread
 import time
+from .lan_certificates import address_qr, issue, server_context
 
 
 COOKIE_NAME = '__Host-velvet-lan'
@@ -21,14 +23,39 @@ WINDOWS_NETWORK = """
 $ErrorActionPreference = 'Stop'
 $entry = Get-NetIPAddress -AddressFamily IPv4 -IPAddress $env:VELVET_LAN_PROBE_IP -ErrorAction Stop
 $profile = Get-NetConnectionProfile -InterfaceIndex $entry.InterfaceIndex -ErrorAction Stop
-@{prefix=$entry.PrefixLength;category=$profile.NetworkCategory.ToString()} | ConvertTo-Json -Compress
+@{prefix=$entry.PrefixLength;interface=$entry.InterfaceIndex;category=$profile.NetworkCategory.ToString()} | ConvertTo-Json -Compress
+"""
+WINDOWS_INTERFACES = """
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$entries = foreach ($profile in Get-NetConnectionProfile) {
+  foreach ($entry in Get-NetIPAddress -InterfaceIndex $profile.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue) {
+    @{address=$entry.IPAddress;name=$profile.InterfaceAlias;category=$profile.NetworkCategory.ToString()}
+  }
+}
+ConvertTo-Json -InputObject @($entries) -Compress
 """
 
 
-def local_subnet(address):
+def interface_options():
+    if os.name != 'nt':
+        return []
+    try:
+        response = subprocess.run(
+            ['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', WINDOWS_INTERFACES],
+            capture_output=True, check=True, timeout=10,
+        )
+        profiles = json.loads(response.stdout)
+        return [entry for entry in profiles
+                if any(IPv4Address(entry['address']) in network for network in PRIVATE_NETWORKS)]
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as error:
+        raise ValueError('无法读取 Windows 网卡，请检查网络后重试') from error
+
+
+def interface_scope(address):
     ip = IPv4Address(address)
     if ip.is_loopback:
-        return IPv4Network(f'{ip}/32')
+        return IPv4Network(f'{ip}/32'), None
     if os.name != 'nt' or not any(ip in network for network in PRIVATE_NETWORKS):
         raise ValueError('请选择 Windows 专用网络上的局域网 IPv4 地址')
     try:
@@ -38,11 +65,12 @@ def local_subnet(address):
         )
         profile = json.loads(response.stdout)
         network = IPv4Network((ip, profile['prefix']), strict=False)
+        interface = int(profile['interface'])
     except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as error:
         raise ValueError('无法核对所选网卡地址') from error
     if profile['category'] != 'Private' or not any(network.subnet_of(private) for private in PRIVATE_NETWORKS):
         raise ValueError('所选网卡必须连接到 Windows 专用局域网')
-    return network
+    return network, interface
 
 
 class OwnerSessions:
@@ -120,12 +148,13 @@ class OwnerSessions:
 
 class OwnerServer(ThreadingHTTPServer):
     daemon_threads = True
-    allow_reuse_address = False
+    allow_reuse_address = os.name != 'nt'
     request_queue_size = 16
 
-    def __init__(self, address, handler, context, subnet, sessions):
+    def __init__(self, address, handler, context, scope, sessions):
         self.tls = context
-        self.subnet = subnet
+        self.scope = scope
+        self.stopped = Event()
         self.lan_sessions = sessions
         self.peers = set()
         self.peers_lock = Lock()
@@ -142,7 +171,7 @@ class OwnerServer(ThreadingHTTPServer):
         super().server_bind()
 
     def verify_request(self, request, client_address):
-        return self.accepting and IPv4Address(client_address[0]) in self.subnet
+        return self.accepting and IPv4Address(client_address[0]) in self.scope[0]
 
     def process_request(self, request, client_address):
         if not self.establishing.acquire(blocking=False):
@@ -174,6 +203,7 @@ class OwnerServer(ThreadingHTTPServer):
             self.establishing.release()
 
     def disconnect(self):
+        self.stopped.set()
         with self.peers_lock:
             self.accepting = False
             for peer in self.peers:
@@ -187,41 +217,108 @@ class LanRuntime:
     def __init__(self):
         self.server = None
         self.lock = Lock()
+        self.reason = ''
 
     def status(self):
         with self.lock:
             server = self.server
-            return {'running': server is not None, 'address': server.origin if server else ''}
+            return {'running': server is not None, 'address': server.origin if server else '', 'reason': self.reason}
+
+    def setup(self):
+        state = self.status()
+        ca = self.certificate()
+        try:
+            interfaces, network_error = interface_options(), ''
+        except ValueError as error:
+            interfaces, network_error = [], str(error)
+        state.update(interfaces=interfaces, network_error=network_error,
+                     dependencies=all(find_spec(name) for name in ('cryptography','qrcode')),
+                     fingerprint=hashlib.sha256(ca).hexdigest() if ca else '')
+        return state
+
+    def certificate(self):
+        with self.lock:
+            return self.server.certificate if self.server else None
+
+    def qr_image(self):
+        address = self.status()['address']
+        return address_qr(address) if address and find_spec('qrcode') else None
 
     def start(self, handler, *, address, port, certificate, private_key, username, password):
-        if type(port) is not int or not 1 <= port <= 65535:
-            raise ValueError('请输入有效的局域网端口')
         if not all(isinstance(value, str) and value for value in (address, certificate, private_key)):
             raise ValueError('请选择地址和 HTTPS 证书')
-        subnet = local_subnet(address)
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        scope = interface_scope(address)
+        context = server_context()
         try:
             context.load_cert_chain(certificate, private_key, password=lambda: '')
         except OSError as error:
             raise ValueError('无法加载 HTTPS 证书和私钥') from error
+        self._listen(handler, address, port, scope, context, OwnerSessions(username, password))
+
+    def start_managed(self, handler, *, address, port, username, password):
+        if not isinstance(address, str):
+            raise ValueError('请选择局域网地址')
+        scope = interface_scope(address)
+        if not find_spec('qrcode'):
+            raise ValueError('请先安装局域网依赖 requirements-lan.txt')
         sessions = OwnerSessions(username, password)
+        context, certificate, expires = issue(address)
+        self._listen(handler, address, port, scope, context, sessions, certificate, expires)
+
+    def _listen(self, handler, address, port, scope, context, sessions, certificate=None, expires=None):
+        if type(port) is not int or not 1 <= port <= 65535:
+            raise ValueError('请输入有效的局域网端口')
         with self.lock:
             if self.server is not None:
                 raise ValueError('请先停止当前局域网入口')
-            server = OwnerServer((address, port), handler, context, subnet, sessions)
+            try:
+                server = OwnerServer((address, port), handler, context, scope, sessions)
+            except OSError as error:
+                if error.errno in (errno.EADDRINUSE, 10048):
+                    raise ValueError('局域网端口已被使用，请选择其他端口') from error
+                raise ValueError('无法监听所选网卡，请核对地址和端口权限') from error
+            server.certificate = certificate
+            server.expires = expires
             try:
                 Thread(target=server.serve_forever, name='velvet-lan', daemon=True).start()
             except BaseException:
                 server.server_close()
                 raise
+            self.reason = ''
             self.server = server
+            if scope[1] is not None or expires is not None:
+                try:
+                    Thread(target=self.watch_interface, args=(server,), name='velvet-lan-network', daemon=True).start()
+                except BaseException:
+                    self._close_server(server)
+                    raise
 
-    def stop(self):
-        with self.lock:
-            if self.server is None:
+    def watch_interface(self, server):
+        while not server.stopped.wait(10):
+            if not self.check_interface(server):
                 return
-            self.server.disconnect()
-            self.server.shutdown()
-            self.server.server_close()
-            self.server = None
+
+    def check_interface(self, server):
+        if server.expires is not None and time.time() >= server.expires:
+            self.stop(expected=server, reason='HTTPS 证书已过期，请重新启用并在客户端信任新证书。')
+            return False
+        try:
+            if interface_scope(server.server_address[0]) == server.scope:
+                return True
+        except ValueError:
+            pass
+        self.stop(expected=server, reason='所选网卡、子网或网络类型已变化。核对后可重新启用局域网访问。')
+        return False
+
+    def stop(self, *, expected=None, reason=''):
+        with self.lock:
+            if self.server is None or expected is not None and self.server is not expected:
+                return
+            self._close_server(self.server)
+            self.reason = reason
+
+    def _close_server(self, server):
+        server.disconnect()
+        server.shutdown()
+        server.server_close()
+        self.server = None

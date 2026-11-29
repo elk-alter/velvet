@@ -1,5 +1,6 @@
 import json
-from http.client import HTTPConnection, HTTPSConnection
+from http.client import HTTPConnection, HTTPSConnection, IncompleteRead
+from importlib.util import find_spec
 import shutil
 import socket
 import ssl
@@ -7,6 +8,7 @@ import subprocess
 from pathlib import Path
 from threading import Thread
 import unittest
+from unittest.mock import patch
 from urllib.parse import urlencode
 
 from . import test_features as fixtures
@@ -48,7 +50,7 @@ class LanOwnerTests(unittest.TestCase):
         self.origin = f'https://127.0.0.1:{self.port}'
         self.configuration = {'action': 'start', 'address': '127.0.0.1', 'port': self.port,
                               'certificate': str(certificate), 'private_key': str(key), **self.credentials}
-        self.assertEqual(self.request('/api/lan/status', remote=False)[2], b'{"running": false, "address": ""}')
+        self.assertFalse(json.loads(self.request('/api/lan/status', remote=False)[2])['running'])
         self.assertEqual(self.control(self.configuration)[0], 200)
 
     def request(self, path, body=None, *, remote=True, headers=None):
@@ -114,3 +116,48 @@ class LanOwnerTests(unittest.TestCase):
         self.assertEqual(self.request('/api/health', remote=False)[0], 200)
         self.assertEqual(self.control(self.configuration)[0], 200)
         self.assertEqual(self.request('/api/context', headers=cookie)[0], 401)
+
+    def test_network_change_stops_the_remote_listener_and_keeps_local_access(self):
+        self.sign_in()
+        server = self.app.LAN.server
+        with patch('velvet.lan_runtime.interface_scope', side_effect=ValueError('network profile changed')):
+            self.assertFalse(self.app.LAN.check_interface(server))
+        status = json.loads(self.request('/api/lan/status', remote=False)[2])
+        self.assertFalse(status['running'])
+        self.assertTrue(status['reason'])
+        with self.assertRaises(ConnectionError):
+            self.request('/')
+        self.assertEqual(self.request('/api/health', remote=False)[0], 200)
+
+    def test_disabling_remote_access_interrupts_an_open_media_stream(self):
+        vid = fixtures.FeatureTests.add(self, 'stream.mp4', b'0000', 'SYN-002')
+        with (self.root / 'stream.mp4').open('r+b') as file:
+            file.truncate(32 * 1024 * 1024)
+        stream = HTTPSConnection('127.0.0.1', self.port, timeout=5, context=self.client_tls)
+        self.addCleanup(stream.close)
+        stream.request('GET', f'/media/{vid}', headers=self.sign_in())
+        response = stream.getresponse()
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.read(4), b'0000')
+        self.assertEqual(self.control({'action': 'stop'})[0], 200)
+        with self.assertRaises((IncompleteRead, ConnectionError, ssl.SSLError)):
+            response.read()
+        self.assertEqual(self.request('/api/health', remote=False)[0], 200)
+
+    @unittest.skipUnless(find_spec('cryptography') and find_spec('qrcode'), 'Managed HTTPS dependencies are required')
+    def test_managed_https_requires_new_trust_and_exports_only_public_certificate(self):
+        self.assertEqual(self.control({'action': 'stop'})[0], 200)
+        start = {'action': 'start-managed', 'address': '127.0.0.1', 'port': self.port, **self.credentials}
+        self.assertEqual(self.control(start)[0], 200)
+        with self.assertRaises(ssl.SSLCertVerificationError):
+            self.request('/')
+        status, headers, public_certificate = self.request('/api/lan/certificate', remote=False)
+        self.assertEqual(status, 200)
+        self.assertEqual(headers['Cache-Control'], 'no-store')
+        self.client_tls = ssl.create_default_context(cadata=public_certificate)
+        cookie = self.sign_in()
+        self.assertEqual(self.request('/api/context', headers=cookie)[0], 200)
+        self.assertEqual(self.request('/api/lan/certificate', headers=cookie)[0], 404)
+        self.assertIn(b'<svg', self.request('/api/lan/qr', remote=False)[2])
+        self.assertEqual(self.control({'action': 'stop'})[0], 200)
+        self.assertEqual(self.request('/api/lan/certificate', remote=False)[0], 404)

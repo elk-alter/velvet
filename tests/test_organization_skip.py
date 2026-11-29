@@ -1,4 +1,5 @@
 """Explicit group skip must never execute or falsely complete omitted files."""
+import os
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -110,7 +111,12 @@ class SkipTests(unittest.TestCase):
         preview=self.service.jobs.skip_preview(job,step['ordinal']);self.service.jobs.skip(job,step['ordinal'],preview['digest'])
         plan=self.service.cleanup.preview(job)
         self.assertTrue(plan['entries'])
-        self.service.cleanup.clean(job,plan['digest'])
+        if os.name == 'nt':
+            self.service.cleanup.clean(job,plan['digest'])
+        else:
+            with self.assertRaisesRegex(OSError, 'not validated on this platform'):
+                self.service.cleanup.clean(job,plan['digest'])
+            self.assertTrue(Path(step['details']['temporary']).is_file())
         self.assertTrue(self.service.jobs.get(job)['steps'][step['ordinal']]['details'].get('skip'))
 
     def test_executor_rereads_a_skip_committed_between_initial_read_and_claim(self):

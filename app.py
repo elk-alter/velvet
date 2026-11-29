@@ -943,6 +943,8 @@ class Handler(BaseHTTPRequestHandler):
    # Same-origin forms retain their Origin header while outside sites get no referrer.
    self.send_header('Referrer-Policy','same-origin')
    self.send_header('X-Frame-Options','DENY')
+  elif self.path.startswith('/api/lan/'):
+   self.send_header('Cache-Control','no-store')
   super().end_headers()
  def lan_redirect(self,path,cookie=None):
   self.send_response(303);self.send_header('Location',path);self.send_header('Content-Length','0')
@@ -1067,6 +1069,15 @@ class Handler(BaseHTTPRequestHandler):
     if self.lan_sessions() is not None:context['lan_owner']=True
     return self.send(context)
    if path=='/api/lan/status' and not NAS and self.lan_sessions() is None:return self.send(LAN.status())
+   if path.startswith('/api/lan/') and not NAS and self.lan_sessions() is None:
+    if path=='/api/lan/setup':return self.send(LAN.setup())
+    if path=='/api/lan/certificate':
+     certificate=LAN.certificate()
+     if certificate:return self.send(certificate,'application/x-x509-ca-cert')
+    if path=='/api/lan/qr':
+     image=LAN.qr_image()
+     if image:return self.send(image,'image/svg+xml')
+    return self.send({},status=404)
    if path=='/api/library/lookup':return self.send(BROWSE.lookup(parse_qs(urlparse(self.path).query).get('code',[''])[0]))
    if path=='/api/library/relationship-options':return self.send(BROWSE.relationship_options(parse_qs(urlparse(self.path).query).get('q',[''])[0]))
    if path=='/api/library/query-progress':return self.send(BROWSE.progress())
@@ -1258,6 +1269,9 @@ class Handler(BaseHTTPRequestHandler):
     if NAS or self.lan_sessions() is not None or not RUNTIME.accepts_host(self.headers.get('Host')):
      return self.send({},status=403)
     if a.get('action')=='stop':LAN.stop()
+    elif a.get('action')=='start-managed':
+     LAN.start_managed(Handler,address=a.get('address'),port=a.get('port'),
+                       username=a.get('username'),password=a.get('password'))
     elif a.get('action')=='start':
      LAN.start(Handler,address=a.get('address'),port=a.get('port'),certificate=a.get('certificate'),
                private_key=a.get('private_key'),username=a.get('username'),password=a.get('password'))
