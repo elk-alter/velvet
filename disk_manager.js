@@ -1,5 +1,7 @@
 /* Physical files have their own workspace, selection scope and approval pages. */
 let diskSelection={plan:'',mode:'selected',rows:new Map(),excluded:new Map()},diskEdits=new Map(),diskPlan=null,diskDraft=null,diskJob=null,diskCleanup=null,diskSkipPlan=null,diskTaskTimer,diskInventoryTimer;
+const diskHomeScope=new Set();
+let diskHomeBatch=null;
 const diskBytes=value=>Number(value)>=1073741824?(Number(value)/1073741824).toFixed(2)+' GB':Number(value)>=1048576?(Number(value)/1048576).toFixed(1)+' MB':Number(value||0).toLocaleString()+' B';
 const diskStates={queued:'排队中',running:'执行中',waiting:'等待 / 已暂停',partial:'部分完成 · 待处理',interrupted:'重启后待核对',failed:'执行失败',cancelled:'已取消',done:'已完成',pending:'待执行',copying:'正在复制',verified:'校验通过',staging:'正在暂存',staged:'已暂存',committing:'正在提交',committed:'已提交',binding:'正在绑定',needs_binding:'等待绑定重试'};
 const diskState=value=>diskStates[value]||value;
@@ -28,25 +30,85 @@ async function renderDiskWorkspace(route,params){
  if(route==='organization-skip')return diskSkipPage(params);
 }
 async function diskDevices(){
- const [data,queue]=await Promise.all([managerGet('/api/storage'),managerGet('/api/organization/jobs?limit=100')]);
- const pending=queue.items.filter(job=>['waiting','interrupted','partial','failed'].includes(job.state));
+ const [data,queue,scan]=await Promise.all([managerGet('/api/storage'),managerGet('/api/organization/jobs?scope=recovery&limit=3'),managerGet('/api/storage/scan-batch')]);
+ diskHomeBatch=scan.batch;
+ const registered=new Set(data.devices.map(device=>device.id));
+ for(const id of diskHomeScope)if(!registered.has(id))diskHomeScope.delete(id);
+ const pending=queue.items;
  const recover=pending.length?`<section class="diskScope"><h3>待恢复的整理任务</h3>
   ${pending.slice(0,3).map(job=>`<p><button id="disk-recover-${esc(job.id)}" data-id="${esc(job.id)}" onclick="diskGo('organization-task',this.dataset.id)">查看${esc(diskState(job.state))}任务</button> ${job.processed} / ${job.total} 项已完成</p>`).join('')}
-  <button onclick="diskGo('organization-tasks')">查看全部整理任务</button></section>`:'';
+  <button onclick="diskGo('organization-tasks','',0,'recovery')">查看待恢复任务 (${queue.total})</button></section>`:'';
  const devices=data.devices.map(device=>`<article class="diskDevice" id="disk-device-${device.id}">
-  <div class="diskDeviceHead"><h3>${esc(device.alias)}</h3><span class="diskPill">${esc(diskDeviceStatus(device))}</span></div><p class="path">${esc(device.root)}</p>
+  <div class="diskDeviceHead"><h3>${esc(device.alias)}</h3><span class="diskPill">${esc(diskDeviceStatus(device))}</span></div>
+  <label class="diskCheck"><input type="checkbox" data-device="${esc(device.id)}" ${diskHomeScope.has(device.id)?'checked':''}
+   onchange="diskSetHomeScope(this)"><span>选中 ${esc(device.alias)}</span></label><p class="path">${esc(device.root)}</p>
   <div class="diskMetrics"><strong><span data-inventory-count>${Number(device.files).toLocaleString()}</span> <small>个文件</small></strong><span>${esc(device.volume.filesystem)}${device.capacity?' · '+diskBytes(device.capacity.free)+' 可用':''}</span></div>
   <p class="muted" data-inventory-progress role="status">${esc(diskInventoryProgress(device.latest_snapshot))}</p>
   <p class="muted">${esc(device.identity_note)}</p>
   <div class="row"><button id="disk-open-${device.id}" data-id="${device.id}" onclick="diskGo('storage-files',this.dataset.id)">查看本盘文件</button>
    ${device.online?`<button data-id="${device.id}" onclick="diskScan(this)" ${device.latest_snapshot?.state==='running'?'disabled':''}>盘点</button>`:`<button id="disk-reconnect-${device.id}" class="accent" data-id="${device.id}" onclick="diskGo('storage-reconnect',this.dataset.id)">重连位置</button>`}
    <button id="disk-plan-${device.id}" data-id="${device.id}" ${device.online?'':'disabled'} onclick="diskGo('organization-plan',this.dataset.id)">制定计划</button></div></article>`).join('');
- renderManagerShell('硬盘管理',`<div class="row diskHomeActions"><button class="accent" onclick="DirectoryPicker.open({register:true})">添加盘点目录</button><button onclick="showStorageComparisons()">跨盘重复与版本比较</button></div>`+recover+
+ renderManagerShell('硬盘管理',`<div class="row diskHomeActions"><button class="accent" onclick="DirectoryPicker.open({register:true})">添加盘点目录</button><button onclick="showStorageComparisons()">跨盘重复与版本比较</button>
+  <button id="disk-open-scope" onclick="diskBrowseHomeScope()">查看选中位置</button>
+  <button id="disk-scan-scope" onclick="diskScanHomeScope()">盘点选中位置</button></div><div id="diskBatchProgress" role="status"></div>`+recover+
   `<div class="diskDeviceGrid">${devices||'<p class="muted">添加一个目录，开始盘点硬盘中的视频。</p>'}</div>`);
+ diskHomeScopeActions();diskRenderBatchProgress(data.devices);
  const selectedDevice=$('disk-device-'+managerNavigationState.params.source);
  if(selectedDevice){selectedDevice.setAttribute('tabindex','-1');selectedDevice.scrollIntoView({block:'nearest'})}
  const running=data.devices.find(device=>device.latest_snapshot?.state==='running');
- if(running)diskWatchInventory(running.id);
+ if(diskHomeBatch?.state==='running')diskWatchBatch();
+ else if(running)diskWatchInventory(running.id);
+}
+function diskSetHomeScope(box){
+ if(box.checked&&diskHomeScope.size>=32){box.checked=false;toast('最多选择 32 个盘点位置');return}
+ if(box.checked)diskHomeScope.add(box.dataset.device);
+ else diskHomeScope.delete(box.dataset.device);
+ diskHomeScopeActions();
+}
+function diskHomeScopeActions(){
+ $('disk-open-scope').textContent='查看选中位置 ('+diskHomeScope.size+')';
+ $('disk-open-scope').disabled=!diskHomeScope.size;
+ $('disk-scan-scope').disabled=!diskHomeScope.size||diskHomeBatch?.state==='running';
+}
+function diskBrowseHomeScope(){
+ if(diskHomeScope.size)diskGo('storage-files',[...diskHomeScope].sort().join(','));
+}
+function diskRenderBatchProgress(devices=[]){
+ const batch=diskHomeBatch,host=$('diskBatchProgress');
+ if(!batch||!host)return;
+ const done=batch.items.filter(item=>item.state==='done').length;
+ const labels={offline:'设备离线或位置尚待核对',failed:'盘点失败，可检查设备后重试',running:'盘点中'};
+ const names=new Map(devices.map(device=>[device.id,device.alias]));
+ host.innerHTML=`<section class="diskScope"><strong>批量盘点 · ${esc(diskState(batch.state))} · ${done}/${batch.items.length} 个位置完成</strong>
+  <ul>${batch.items.map(item=>`<li>${esc(names.get(item.device)||$('disk-device-'+item.device)?.querySelector('h3')?.textContent||'盘点位置')}
+   · ${esc(labels[item.state]||diskState(item.state))} · ${item.processed} 个已处理${item.failed?' · '+item.failed+' 个异常':''}</li>`).join('')}</ul></section>`;
+}
+function diskWatchBatch(){
+ clearTimeout(diskInventoryTimer);
+ const epoch=managerRouteEpoch,id=diskHomeBatch.id;
+ diskInventoryTimer=setTimeout(async()=>{
+  try{
+   const {batch}=await managerGet('/api/storage/scan-batch?id='+encodeURIComponent(id));
+   if(epoch!==managerRouteEpoch||!batch)return;
+   diskHomeBatch=batch;diskHomeScopeActions();diskRenderBatchProgress();
+   if(batch.state==='running')diskWatchBatch();
+   else{
+    const {devices}=await managerGet('/api/storage');
+    for(const device of devices)diskRefreshInventoryCard(device);
+   }
+  }catch(error){if(error.name!=='AbortError'&&epoch===managerRouteEpoch)toast(error.message)}
+ },1400);
+}
+async function diskScanHomeScope(){
+ const epoch=managerRouteEpoch,button=$('disk-scan-scope');
+ if(button.disabled)return;
+ button.disabled=true;
+ try{
+  const {id}=await api('/api/storage/scan-batch',{ids:[...diskHomeScope]});
+  if(epoch!==managerRouteEpoch)return;
+  const {batch}=await managerGet('/api/storage/scan-batch?id='+encodeURIComponent(id));
+  diskHomeBatch=batch;diskRenderBatchProgress();diskWatchBatch();
+ }catch(error){if(error.name!=='AbortError'&&epoch===managerRouteEpoch){diskHomeScopeActions();toast(error.message)}}
 }
 function diskInventoryProgress(snapshot){
  if(!snapshot)return '尚未盘点';
@@ -61,18 +123,21 @@ function diskWatchInventory(id,remaining=2){
   try{
    const {device}=await managerGet('/api/storage/device?id='+encodeURIComponent(id));
    if(epoch!==managerRouteEpoch)return;
-   const card=$('disk-device-'+id);
-   if(!card)return;
-   const label=card.querySelector('[data-inventory-progress]');
-   const message=diskInventoryProgress(device.latest_snapshot);
-   if(label.textContent!==message)label.textContent=message;
-   card.querySelector('[data-inventory-count]').textContent=Number(device.files).toLocaleString();
    const active=device.latest_snapshot?.state==='running';
-   const scan=card.querySelector('button[onclick="diskScan(this)"]');
-   if(scan)scan.disabled=active;
+   diskRefreshInventoryCard(device);
    if(active||remaining>0)diskWatchInventory(id,active?0:remaining-1);
   }catch(error){if(epoch===managerRouteEpoch&&error.name!=='AbortError'){const button=$('disk-device-'+id)?.querySelector('button[onclick="diskScan(this)"]');if(button)button.disabled=false}}
  },1400);
+}
+function diskRefreshInventoryCard(device){
+ const card=$('disk-device-'+device.id);
+ if(!card)return;
+ const label=card.querySelector('[data-inventory-progress]');
+ const message=diskInventoryProgress(device.latest_snapshot);
+ if(label.textContent!==message)label.textContent=message;
+ card.querySelector('[data-inventory-count]').textContent=Number(device.files).toLocaleString();
+ const scan=card.querySelector('button[onclick="diskScan(this)"]');
+ if(scan)scan.disabled=device.latest_snapshot?.state==='running';
 }
 function diskPickRoot(id='diskTarget'){
  const epoch=managerRouteEpoch;
@@ -81,6 +146,7 @@ function diskPickRoot(id='diskTarget'){
   if(epoch!==managerRouteEpoch||!input||input.disabled)return;
   input.value=path;managerDirty=true;
   if(id==='diskReconnectRoot')diskInvalidateReconnect();
+  if(id.startsWith('diskTaskRecoveryPath'))diskInvalidateTaskRecovery();
  }});
 }
 async function diskScan(button){
@@ -104,7 +170,7 @@ async function diskFiles(params){
  if(!response.ok){DiskFileSelection.clear();return renderManagerShell('文件查询需要刷新',`<p role="status">${esc(data.error||'查询暂不可用')}</p><button onclick="diskRestartFiles()">按原筛选重新查询</button>`);}
  diskFileSnapshot=data.snapshot;DiskFileSelection.load(data,params);managerNavigationState.params={...params,source:data.criteria.device,snapshot:data.snapshot};writeManagementLocation('storage-files',managerNavigationState.params,true);
  const options=(values,current)=>values.map(([value,label])=>`<option value="${value}" ${value===current?'selected':''}>${label}</option>`).join('');
- renderManagerShell('硬盘文件',diskIntro('跨盘查找','所有位置，一处查找','离线快照仍可搜索。同盘重叠盘点位置会去重；历史同哈希是待复核候选，执行前会重新核对设备和完整内容。')+`<form class="diskFilters" onsubmit="event.preventDefault();diskApplyFiles()"><div class="advancedGrid"><label>盘点位置<select id="diskDevice" aria-label="盘点位置"><option value="all">全部位置</option>${data.devices.map(item=>`<option value="${item.id}" ${item.id===data.criteria.device?'selected':''}>${esc(item.alias)}${item.online?'':' · 离线'}</option>`).join('')}</select></label><label>在线状态<select id="diskOnline" aria-label="在线状态">${options([['all','全部状态'],['online','设备在线'],['offline','离线快照']],data.criteria.online)}</select></label><label>识别状态<select id="diskIdentification" aria-label="识别状态">${options([['all','全部'],['identified','已有编号、资料或人工建议'],['unknown','待识别']],data.criteria.status)}</select></label><label>文件质量<select id="diskQuality" aria-label="文件质量">${options([['all','全部'],['issue','有已记录问题'],['no_known_issue','无已记录问题']],data.criteria.quality)}</select></label><label>重复候选<select id="diskDuplicate" aria-label="重复候选">${options([['all','全部文件'],['historical','历史同哈希候选']],data.criteria.duplicate)}</select></label><label>排序<select id="diskFileSort" aria-label="文件排序">${options([['path','路径'],['title','名称'],['size','文件大小'],['mtime','修改时间']],data.criteria.sort)}</select></label></div><div class="diskForm"><label>搜索名称、路径、编号或演员<input id="diskSearch" value="${esc(data.criteria.search)}"></label><label>相对目录<input id="diskDirectory" placeholder="例如 Series/Season 1" value="${esc(data.criteria.directory)}"></label><button class="accent" type="submit">应用筛选</button></div></form><div class="row"><p class="muted">${data.total.toLocaleString()} 个文件 · ${diskBytes(data.bytes)} · 查询快照 ${new Date(data.snapshot_created*1000).toLocaleTimeString()}</p><button onclick="diskRestartFiles()">刷新快照</button><button data-id="${data.criteria.device==='all'?'':data.criteria.device}" onclick="diskGo('organization-plan',this.dataset.id)">按位置制定计划</button></div>`+DiskFileSelection.toolbar()+diskFilePager(data)+`<div class="diskFileList">${data.items.map(file=>`<article class="diskFile">${DiskFileSelection.checkbox(file)}<div><strong>${esc(file.display_title)}</strong><p class="path">${esc(file.alias)} · ${esc(file.relative_path)}</p><small>${file.online?'设备在线':'离线快照'} · ${diskBytes(file.size)} · ${file.companion_count} 个关联资源${file.historical_copies>1?' · 历史同哈希 '+file.historical_copies+' 个位置':''}</small></div><button id="disk-file-open-${file.query_ordinal}" data-ordinal="${file.query_ordinal}" onclick="DiskFileView.open(this)">文件详情</button><button data-id="${file.device_id}" data-relative="${esc(file.relative_path)}" data-annotation="${esc(JSON.stringify(file.metadata.organization_annotation||{}))}" onclick="annotateStorageFile(this)">修正建议</button></article>`).join('')||'<p class="muted">没有符合条件的文件。可以调整筛选或重新盘点。</p>'}</div>`+diskFilePager(data));DiskFileSelection.sync();
+ renderManagerShell('硬盘文件',diskIntro('跨盘查找','所有位置，一处查找','离线快照仍可搜索。同盘重叠盘点位置会去重；历史同哈希是待复核候选，执行前会重新核对设备和完整内容。')+`<form class="diskFilters" onsubmit="event.preventDefault();diskApplyFiles()"><div class="advancedGrid"><label>盘点位置<select id="diskDevice" aria-label="盘点位置"><option value="all">全部位置</option>${data.criteria.device.includes(',')?`<option value="${esc(data.criteria.device)}" selected>已选 ${data.criteria.device.split(',').length} 个位置</option>`: ''}${data.devices.map(item=>`<option value="${item.id}" ${item.id===data.criteria.device?'selected':''}>${esc(item.alias)}${item.online?'':' · 离线'}</option>`).join('')}</select></label><label>在线状态<select id="diskOnline" aria-label="在线状态">${options([['all','全部状态'],['online','设备在线'],['offline','离线快照']],data.criteria.online)}</select></label><label>识别状态<select id="diskIdentification" aria-label="识别状态">${options([['all','全部'],['identified','已有编号、资料或人工建议'],['unknown','待识别']],data.criteria.status)}</select></label><label>文件质量<select id="diskQuality" aria-label="文件质量">${options([['all','全部'],['issue','有已记录问题'],['no_known_issue','无已记录问题']],data.criteria.quality)}</select></label><label>重复候选<select id="diskDuplicate" aria-label="重复候选">${options([['all','全部文件'],['historical','历史同哈希候选']],data.criteria.duplicate)}</select></label><label>排序<select id="diskFileSort" aria-label="文件排序">${options([['path','路径'],['title','名称'],['size','文件大小'],['mtime','修改时间']],data.criteria.sort)}</select></label></div><div class="diskForm"><label>搜索名称、路径、编号或演员<input id="diskSearch" value="${esc(data.criteria.search)}"></label><label>相对目录<input id="diskDirectory" placeholder="例如 Series/Season 1" value="${esc(data.criteria.directory)}"></label><button class="accent" type="submit">应用筛选</button></div></form><div class="row"><p class="muted">${data.total.toLocaleString()} 个文件 · ${diskBytes(data.bytes)} · 查询快照 ${new Date(data.snapshot_created*1000).toLocaleTimeString()}</p><button onclick="diskRestartFiles()">刷新快照</button><button data-id="${data.criteria.device==='all'?'':data.criteria.device}" onclick="diskGo('organization-plan',this.dataset.id)">按位置制定计划</button></div>`+DiskFileSelection.toolbar()+diskFilePager(data)+`<div class="diskFileList">${data.items.map(file=>`<article class="diskFile">${DiskFileSelection.checkbox(file)}<div><strong>${esc(file.display_title)}</strong><p class="path">${esc(file.alias)} · ${esc(file.relative_path)}</p><small>${file.online?'设备在线':'离线快照'} · ${diskBytes(file.size)} · ${file.companion_count} 个关联资源${file.historical_copies>1?' · 历史同哈希 '+file.historical_copies+' 个位置':''}</small></div><button id="disk-file-open-${file.query_ordinal}" data-ordinal="${file.query_ordinal}" onclick="DiskFileView.open(this)">文件详情</button><button data-id="${file.device_id}" data-relative="${esc(file.relative_path)}" data-annotation="${esc(JSON.stringify(file.metadata.organization_annotation||{}))}" onclick="annotateStorageFile(this)">修正建议</button></article>`).join('')||'<p class="muted">没有符合条件的文件。可以调整筛选或重新盘点。</p>'}</div>`+diskFilePager(data));DiskFileSelection.sync();
 }
 async function diskPlanForm(params){
  const queryScope=params.source==='query';let selectedScope=null;
@@ -227,7 +293,21 @@ async function diskApprove(button){
  const endpoint=diskDraft.archive_of?'/api/organization/archive-approve':diskDraft.inverse_of?'/api/organization/undo-approve':'/api/organization/approve';
  try{const result=await api(endpoint,{id:diskDraft.archive_of||diskDraft.inverse_of||diskDraft.id,draft:diskDraft.id,digest:diskDraft.digest,confirmed:$('diskConfirm').checked});if(epoch===managerRouteEpoch){diskSelection={plan:'',mode:'selected',rows:new Map(),excluded:new Map()};diskEdits.clear();diskGo('organization-task',result.id)}}catch(error){toast(error.message);button.disabled=false}
 }
-async function diskTasks(params){const data=await managerGet('/api/organization/jobs?offset='+(Number(params.offset)||0));renderManagerShell('整理任务',diskIntro('执行与历史','每一步都有记录','复制、校验、提交与片库绑定分别记录。遇到问题，从具体任务继续、撤销或核对暂存文件。')+`<div class="diskFileList">${data.items.map(job=>`<article class="diskFile"><div><strong>${esc(job.skipped&&job.processed+job.skipped===job.total?'已结束 · 含跳过':diskState(job.state))}</strong>${job.skipped?`<p>已完成 ${job.processed} 项 · 已跳过 ${job.skipped} 项</p>`:''}<p class="muted">${new Date(job.created*1000).toLocaleString()}</p><small>${esc(job.id)}</small></div><button data-id="${job.id}" onclick="diskGo('organization-task',this.dataset.id)">查看任务</button></article>`).join('')||'<p class="muted">还没有整理任务。</p>'}</div>`+diskPagination('organization-tasks','',data))}
+async function diskTasks(params){
+ const scopes={all:'全部',active:'执行中',recovery:'待恢复',history:'已结束'};
+ const scope=Object.hasOwn(scopes,params.status)?params.status:'all';
+ const query=new URLSearchParams({offset:Number(params.offset)||0,scope});
+ const data=await managerGet('/api/organization/jobs?'+query);
+ const tabs=Object.entries(scopes).map(([value,label])=>
+  `<button type="button" aria-pressed="${value===scope}" class="${value===scope?'active':''}" onclick="diskGo('organization-tasks','',0,'${value}')">${label}</button>`).join('');
+ const items=data.items.map(job=>`<article class="diskFile">
+  <div><strong>${esc(job.skipped&&job.processed+job.skipped===job.total?'已结束 · 含跳过':diskState(job.state))}</strong>
+  <p>已完成 ${job.processed} / ${job.total} 项${job.skipped?' · 已跳过 '+job.skipped+' 项':''}</p>
+  <p class="muted">${new Date(job.created*1000).toLocaleString()}</p></div>
+  <button id="disk-job-${esc(job.id)}" data-id="${esc(job.id)}" onclick="diskGo('organization-task',this.dataset.id)">查看任务</button></article>`).join('');
+ renderManagerShell('整理任务',`<div class="taskFilters" aria-label="任务范围">${tabs}</div>
+  <div class="diskFileList">${items||'<p class="muted">此范围暂无整理任务。</p>'}</div>`+diskPagination('organization-tasks','',data,scope));
+}
 function diskTaskRows(data){return data.items.map(entry=>`<article class="diskPlanRow"><div class="row"><span class="diskPill">${diskResourceLabel(entry)}</span><strong>${esc(entry.step.details.skip?'已跳过':diskState(entry.step.state))}</strong><span>${diskBytes(entry.fingerprint.size)}</span></div>${diskPaths(entry)}${entry.bound_video_id?`<button type="button" onclick="DiskFileView.fromVideo(${Number(entry.bound_video_id)})">查看入库位置</button>`:''}${entry.step.details.temporary&&['staging','staged','copying','interrupted'].includes(entry.step.state)?`<p class="muted">任务暂存：<span class="path">${esc(entry.step.details.temporary)}</span></p>`:''}${entry.step.details.error&&!entry.step.details.skip?`<p class="diskWarning">本项待处理：${esc(entry.step.details.preflight_messages?.length?entry.step.details.preflight_messages.join('、'):entry.step.details.error)}</p>`:''}${entry.step.details.skip?'<p class="muted">本项已明确跳过，再次整理请制定新计划。</p>':diskCanSkip(data,entry)?`<button data-ordinal="${entry.step.ordinal}" onclick="diskOpenSkip(this)">审阅跳过此文件组</button>`:''}</article>`).join('')}
 function diskArchiveActions(data){
  if(data.operation!=='copy'||data.state!=='done')return '';
@@ -249,7 +329,7 @@ function diskTaskRecoveryForm(data){
  return `<details id="diskTaskRecovery"><summary>重连整理目录</summary>
  <p class="muted">${completed?'填写目标目录的新绝对路径。确认后更新片库位置和撤销路径。':'填写原目录的新绝对路径。未变化的目录可留空。确认只保存授权，之后可在本任务点击继续。'}</p>
  ${saved}
- <div class="diskForm">${recovery.roots.map(root=>`<label>原目录 <span class="path">${esc(root)}</span><input data-root="${esc(root)}" value="${esc(recovery.mapping[root]||'')}" placeholder="输入新目录" oninput="diskInvalidateTaskRecovery()"></label>`).join('')}</div>
+ <div class="diskForm">${recovery.roots.map((root,index)=>`<div><label>原目录 <span class="path">${esc(root)}</span><input id="diskTaskRecoveryPath${index}" data-root="${esc(root)}" value="${esc(recovery.mapping[root]||'')}" placeholder="输入新目录" oninput="diskInvalidateTaskRecovery()"></label><button type="button" onclick="diskPickRoot('diskTaskRecoveryPath${index}')">选择新目录</button></div>`).join('')}</div>
  <button type="button" onclick="diskPreviewTaskRecovery(this)">核对重连范围</button><div id="diskTaskRecoveryResult" aria-live="polite"></div></details>`;
 }
 function diskInvalidateTaskRecovery(){

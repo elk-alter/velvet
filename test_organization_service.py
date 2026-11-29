@@ -51,6 +51,9 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(self.clip.read_bytes(),b'synthetic raw media')
         self.service.run_once(job)
         self.assertEqual(len(self.service.listing()['items']),1)
+        self.assertEqual(self.service.listing(scope='history')['items'][0]['id'],job)
+        self.assertEqual(self.service.listing(scope='recovery')['total'],0)
+        with self.assertRaises(ValueError):self.service.listing(scope='invalid')
 
     def test_verified_copy_survives_native_root_rename_and_undo_uses_reconnected_source(self):
         from organization_jobs import root_proof

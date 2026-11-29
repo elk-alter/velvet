@@ -115,6 +115,39 @@ class StorageInventory:
             c.execute("CREATE TABLE IF NOT EXISTS inventory_preferences(device_id TEXT,relative_path TEXT,preferred INTEGER DEFAULT 0,note TEXT DEFAULT '',PRIMARY KEY(device_id,relative_path))")
             c.execute('CREATE TABLE IF NOT EXISTS inventory_annotations(device_id TEXT,relative_path TEXT,payload TEXT,PRIMARY KEY(device_id,relative_path))')
             c.execute("UPDATE inventory_snapshots SET state='interrupted' WHERE state='running'")
+            c.execute('CREATE TABLE IF NOT EXISTS inventory_scan_batches(id TEXT PRIMARY KEY,state TEXT,created REAL,updated REAL,items TEXT)')
+            for row in c.execute("SELECT id,items FROM inventory_scan_batches WHERE state='running'").fetchall():
+                items=json.loads(row['items'])
+                for item in items:
+                    if item['state'] in ('queued','running'):item['state']='interrupted'
+                c.execute("UPDATE inventory_scan_batches SET state='interrupted',updated=?,items=? WHERE id=?",
+                          (time.time(),json.dumps(items),row['id']))
+
+    def new_scan_batch(self, devices):
+        if not isinstance(devices,list) or not 1<=len(devices)<=32 or any(not isinstance(item,str) for item in devices):
+            raise ValueError('请选择 1–32 个盘点位置')
+        ids=list(dict.fromkeys(devices))
+        if len(ids)!=len(devices):raise ValueError('盘点位置不能重复')
+        items=[{'device':item,'state':'queued','processed':0,'failed':0} for item in ids]
+        key=uuid.uuid4().hex;now=time.time()
+        with self.db() as c:
+            known={row[0] for row in c.execute('SELECT id FROM storage_devices')}
+            if not set(ids)<=known:raise ValueError('未知盘点位置')
+            c.execute('INSERT INTO inventory_scan_batches VALUES(?,?,?,?,?)',(key,'running',now,now,json.dumps(items)))
+        return {'id':key,'state':'running','items':items}
+
+    def scan_batch(self, ident=''):
+        with self.db() as c:
+            if ident:
+                row=c.execute('SELECT * FROM inventory_scan_batches WHERE id=?',(ident,)).fetchone()
+            else:
+                row=c.execute('SELECT * FROM inventory_scan_batches ORDER BY created DESC,id DESC LIMIT 1').fetchone()
+        return dict(row,items=json.loads(row['items'])) if row else None
+
+    def record_scan_batch(self,batch):
+        with self.db() as c:
+            c.execute('UPDATE inventory_scan_batches SET state=?,updated=?,items=? WHERE id=?',
+                      (batch['state'],time.time(),json.dumps(batch['items']),batch['id']))
 
     def registration_preview(self, raw):
         if not isinstance(raw,str) or not raw.strip():raise ValueError('请选择目录')

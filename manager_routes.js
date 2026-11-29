@@ -11,7 +11,7 @@ const managerGroupNames={storage:'硬盘管理',libraries:'媒体库',scrape:'�
 const managerParents={'library-files':'libraries','library-edit':'libraries','library-new':'libraries',
  'storage-reconnect':'storage','storage-files':'storage','storage-file':'storage-files',
  'storage-video':'storage-files','organization-plan':'storage-files','organization-review':'organization-plan',
- 'organization-draft':'organization-review','organization-task':'organization-tasks',
+ 'organization-draft':'organization-review','organization-tasks':'storage','organization-task':'organization-tasks',
  'organization-cleanup':'organization-task','organization-skip':'organization-task',priorities:'sources'};
 const managerTabs={storage:[['storage','设备与目录'],['storage-files','文件快照'],['organization-tasks','整理任务']],libraries:[['libraries','媒体库'],['duplicates','重复检查'],['review','待处理与质量']],scrape:[['tasks','刮削任务'],['sources','来源与择优'],['sites','站点凭据'],['connection','执行与网络'],['network','网络检测']],settings:[['general','常规'],['rules','分类规则'],['people','演员身份'],['backups','备份恢复'],['ledger','全部后台任务']]};
 const managerQueryKeys={path:'m_lib',source:'m_source',status:'m_status',reason:'m_reason',search:'m_q',offset:'m_offset',online:'m_online',quality:'m_quality',duplicate:'m_duplicate',sort:'m_sort',directory:'m_directory',snapshot:'m_snapshot',selection_device:'m_sel_device',file:'m_file',video:'m_video',resource_offset:'m_resource',location:'m_location'};

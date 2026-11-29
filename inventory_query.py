@@ -33,6 +33,11 @@ class InventoryQuery:
         for key,choices in [('online',{'all','online','offline'}),('status',{'all','identified','unknown'}),('quality',{'all','issue','no_known_issue'}),('duplicate',{'all','historical'}),('sort',{'path','size','mtime','title'})]:
             if values[key] not in choices:raise ValueError('无效筛选条件：'+key)
         if len(values['search'])>500 or len(values['directory'])>1000:raise ValueError('查询条件过长')
+        if values['device']!='all':
+            selected=values['device'].split(',')
+            if not 1<=len(selected)<=32 or any(not item or len(item)>100 for item in selected):
+                raise ValueError('请选择 1–32 个有效盘点位置')
+            values['device']=','.join(sorted(set(selected)))
         directory=values['directory'].replace('\\','/').strip('/')
         if '..' in directory.split('/') or ':' in directory:raise ValueError('请输入相对于盘点位置的目录')
         values['directory']=directory
@@ -42,7 +47,8 @@ class InventoryQuery:
         criteria=self.parameters(query);offset=max(0,int(query.get('offset',0)));limit=min(100,max(1,int(query.get('limit',50))))
         # Probe each device once, never each file; actual execution always rechecks identity.
         devices=self.inventory.devices()
-        if criteria['device']!='all' and not any(device['id']==criteria['device'] for device in devices):raise ValueError('未知盘点位置')
+        selected=criteria['device'].split(',') if criteria['device']!='all' else []
+        if not set(selected)<={device['id'] for device in devices}:raise ValueError('未知盘点位置')
         device_state=[(d['id'],d['identity'],d['root'],d['alias'],d['online']) for d in devices]
         excluded=sorted(set(normalized(path) for path in self.inventory.excluded()+archive_roots(self.db)))
         now=time.time();snapshot_id=str(query.get('snapshot',''));created=now
@@ -100,9 +106,16 @@ class InventoryQuery:
  ), unique_files AS (SELECT * FROM raw WHERE location_rank=1),
  hashes AS (SELECT digest,COUNT(*) AS copies FROM unique_files WHERE digest!='' GROUP BY digest)
  """
-            table='unique_files' if criteria['device']=='all' else 'raw'
-            where=[];args=list(source_args)
-            if criteria['device']!='all':where.append('f.device_id=?');args.append(criteria['device'])
+            table='unique_files' if not selected else 'raw'
+            where=[];cte_args=list(source_args)
+            if len(selected)>1:
+                cte+=(""", scoped_files AS (
+ SELECT *,ROW_NUMBER() OVER(PARTITION BY identity,physical_path ORDER BY length(root) DESC,device_id) AS scope_rank
+ FROM raw WHERE device_id IN ("""+','.join('?' for _ in selected)+"))")
+                cte_args.extend(selected)
+                table='scoped_files';where.append('f.scope_rank=1')
+            args=list(cte_args)
+            if len(selected)==1:where.append('f.device_id=?');args.extend(selected)
             if criteria['online']!='all':
                 ids=[device['id'] for device in devices if device['online']==(criteria['online']=='online')]
                 where.append('f.device_id IN ('+','.join('?' for _ in ids)+')' if ids else '0');args.extend(ids)
@@ -125,7 +138,7 @@ class InventoryQuery:
             # Persist only the fixed query's ordered identifiers, never a browser-sized
             # metadata graph. Warm page requests join at most `limit` physical rows.
             copies='COALESCE(h.copies,0)' if historical else '0'
-            c.execute(cte+'INSERT INTO inventory_query_items SELECT ?,ROW_NUMBER() OVER(ORDER BY '+order+')-1,f.device_id,f.snapshot,f.relative_path,'+copies+base,(*source_args,snapshot_id,*args[len(source_args):]))
+            c.execute(cte+'INSERT INTO inventory_query_items SELECT ?,ROW_NUMBER() OVER(ORDER BY '+order+')-1,f.device_id,f.snapshot,f.relative_path,'+copies+base,(*cte_args,snapshot_id,*args[len(cte_args):]))
             c.execute('UPDATE inventory_query_snapshots SET payload=? WHERE id=?',(json.dumps({'criteria':criteria,'signature':signature,'pinned':pinned,'totals':totals}),snapshot_id))
             rows=self.page(c,snapshot_id,offset,limit)
         return self.response(rows,devices,totals,offset,limit,snapshot_id,created,criteria)

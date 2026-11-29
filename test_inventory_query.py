@@ -75,6 +75,48 @@ class InventoryQueryTests(unittest.TestCase):
         duplicate=self.query.query({'duplicate':'historical'})
         self.assertEqual(duplicate['total'],2);self.assertEqual(duplicate['items'][0]['historical_copies'],2)
 
+    def test_explicit_multiple_roots_pin_only_selected_files(self):
+        nested=self.a/'Title'
+        nested.mkdir()
+        child=self.inventory.register(str(nested),'Nested root')
+        self.snapshot(child,'nested',3,[('clip1.mp4',10,'Alpha','DEMO-1','x'*64,[])])
+        first=self.query.query({'device':f'{self.da},{child}','limit':1})
+        self.assertEqual((first['total'],first['bytes']),(2,30))
+        second=self.query.query({'device':f'{child},{self.da}','offset':1,'limit':1,'snapshot':first['snapshot']})
+        self.assertEqual(second['criteria']['device'],first['criteria']['device'])
+        self.assertEqual({item['display_title'] for item in first['items']+second['items']},{'Alpha','Beta'})
+        with self.assertRaises(InventoryQueryChanged):
+            self.query.query({'device':self.da,'snapshot':first['snapshot']})
+        with self.assertRaises(ValueError):
+            self.query.query({'device':self.da+',missing'})
+
+    def test_batch_preserves_offline_snapshot_and_reports_each_device(self):
+        local=self.a/'Real sample.mp4'
+        local.write_bytes(b'synthetic sample')
+        self.inventory.metadata=lambda path:{'title':path.stem}
+        self.b.rmdir()
+        with self.assertRaises(ValueError):
+            self.inventory.new_scan_batch([self.da,self.da])
+        batch=self.inventory.new_scan_batch([self.da,self.dbid])
+        self.assertTrue(self.app.LOCK.acquire(False))
+        self.app.run_inventory_batch(batch)
+        updated=self.inventory.scan_batch(batch['id'])
+        self.assertEqual(updated['state'],'partial')
+        self.assertEqual([(row['device'],row['state'],row['processed']) for row in updated['items']],
+                         [(self.da,'done',1),(self.dbid,'offline',0)])
+        self.assertEqual(self.query.query({'device':self.dbid})['total'],1)
+        self.assertEqual(local.read_bytes(),b'synthetic sample')
+        self.assertFalse(self.app.LOCK.locked())
+
+    def test_batch_restart_marks_only_unfinished_positions_interrupted(self):
+        batch=self.inventory.new_scan_batch([self.da,self.dbid])
+        batch['items'][0]['state']='done'
+        self.inventory.record_scan_batch(batch)
+        self.inventory.ensure()
+        updated=self.inventory.scan_batch(batch['id'])
+        self.assertEqual(updated['state'],'interrupted')
+        self.assertEqual([row['state'] for row in updated['items']],['done','interrupted'])
+
     def test_exclusions_directory_scope_and_invalid_inputs(self):
         with self.db() as c:c.execute('INSERT INTO folders VALUES(?)',(str(self.a),))
         self.app.LIBRARIES.exclude(str(self.a/'Title'))

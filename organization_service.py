@@ -320,12 +320,17 @@ class OrganizationService:
                 'retained':payload.get('retained',[])[max(0,int(retained_offset)):max(0,int(retained_offset))+limit],'retained_total':len(payload.get('retained',[])),'retained_offset':max(0,int(retained_offset)),'operation':entries[0]['operation'],'inverse_of':inverse['original_job_id'] if inverse else None,
                 'preflight':payload.get('preflight'),'media_count':sum(entry.get('role')!='companion' for entry in entries),'resource_count':sum(entry.get('role')=='companion' for entry in entries)}
 
-    def listing(self,offset=0,limit=25):
+    def listing(self,offset=0,limit=25,scope='all'):
         offset=max(0,int(offset));limit=min(100,max(1,int(limit)))
+        filters={'all':'','active':" WHERE state IN ('queued','running')",
+                 'recovery':" WHERE state IN ('waiting','partial','interrupted','failed')",
+                 'history':" WHERE state IN ('done','cancelled')"}
+        if scope not in filters:raise ValueError('未知的整理任务范围')
+        where=filters[scope]
         with self.db() as c:
-            total=c.execute('SELECT COUNT(*) FROM organization_jobs').fetchone()[0]
-            rows=[dict(r) for r in c.execute("WITH page AS (SELECT id,state,created,updated FROM organization_jobs ORDER BY created DESC,id DESC LIMIT ? OFFSET ?) SELECT p.*,COUNT(s.ordinal) AS total,COALESCE(SUM(s.state='done'),0) AS processed,COALESCE(SUM(json_type(s.details,'$.skip')='object'),0) AS skipped FROM page p LEFT JOIN organization_steps s ON s.job_id=p.id GROUP BY p.id ORDER BY p.created DESC,p.id DESC",(limit,offset))]
-        return {'items':rows,'total':total,'offset':offset,'limit':limit}
+            total=c.execute('SELECT COUNT(*) FROM organization_jobs'+where).fetchone()[0]
+            rows=[dict(r) for r in c.execute("WITH page AS (SELECT id,state,created,updated FROM organization_jobs"+where+" ORDER BY created DESC,id DESC LIMIT ? OFFSET ?) SELECT p.*,COUNT(s.ordinal) AS total,COALESCE(SUM(s.state='done'),0) AS processed,COALESCE(SUM(json_type(s.details,'$.skip')='object'),0) AS skipped FROM page p LEFT JOIN organization_steps s ON s.job_id=p.id GROUP BY p.id ORDER BY p.created DESC,p.id DESC",(limit,offset))]
+        return {'items':rows,'total':total,'offset':offset,'limit':limit,'scope':scope}
 
     def detail(self,job_id,offset=0,limit=50):
         job=self.jobs.get(job_id);offset=max(0,int(offset));limit=min(100,max(1,int(limit)))

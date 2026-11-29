@@ -1019,7 +1019,7 @@ class Handler(BaseHTTPRequestHandler):
     query=parse_qs(urlparse(self.path).query);value=lambda key,default='':query.get(key,[default])[0]
     if path=='/api/organization/preview':return self.send(ORGANIZATION.preview(value('id'),value('offset',0),value('limit',50)))
     if path=='/api/organization/draft':return self.send(ORGANIZATION.draft(value('id'),value('offset',0),value('limit',50),value('retained_offset',0)))
-    if path=='/api/organization/jobs':return self.send(ORGANIZATION.listing(value('offset',0),value('limit',25)))
+    if path=='/api/organization/jobs':return self.send(ORGANIZATION.listing(value('offset',0),value('limit',25),value('scope','all')))
     if path=='/api/organization/job':return self.send(ORGANIZATION.detail(value('id'),value('offset',0),value('limit',50)))
     if path=='/api/organization/locations':
      video_id=int(value('id'));ORGANIZATION.locations.migrate([video_id])
@@ -1031,6 +1031,9 @@ class Handler(BaseHTTPRequestHandler):
     if path=='/api/storage/video':return self.send(STORAGE_FILES.locations(value('id'),value('offset',0),value('limit',20)))
     return self.send(STORAGE_FILES.locate(value('id'),value('location')))
    if path=='/api/storage':return self.send({'devices':INVENTORY.devices()})
+   if path=='/api/storage/scan-batch':
+    ident=parse_qs(urlparse(self.path).query).get('id',[''])[0]
+    return self.send({'batch':INVENTORY.scan_batch(ident)})
    if path=='/api/server-media':
     if not NAS:return self.send({},status=404)
     return self.send(server_media_status(MEDIA_ROOT))
@@ -1147,7 +1150,7 @@ class Handler(BaseHTTPRequestHandler):
    path=urlparse(self.path).path
    if path.startswith('/api/organization/') or path in ('/api/runtime/stop','/api/runtime/resume','/api/task-cancel'):
     return self._post()
-   dispatch=path in ('/api/scan','/api/library-scan','/api/storage/scan','/api/file-review/check','/api/file-review/resume','/api/artwork-retry')
+   dispatch=path in ('/api/scan','/api/library-scan','/api/storage/scan','/api/storage/scan-batch','/api/file-review/check','/api/file-review/resume','/api/artwork-retry')
    with LEASES.hold('restore' if path in ('/api/restore','/api/restore-preview') else 'backup' if path=='/api/backup' else 'http-change','write' if path in ('/api/restore','/api/restore-preview','/api/backup') else 'read',resources=['metadata'] if dispatch else None):
     return self._post()
   except ResourceBusy as error:return self.send({'error':str(error)},status=409)
@@ -1263,6 +1266,22 @@ class Handler(BaseHTTPRequestHandler):
      threading.Thread(target=run_inventory,args=(task_key,a.get('id'),a.get('hashing',False)),daemon=True).start()
     except BaseException:LOCK.release();raise
     return self.send({'ok':True,'task_id':task_key})
+   elif path=='/api/storage/scan-batch':
+    if not LOCK.acquire(False):raise ValueError('已有盘点或扫描正在进行')
+    batch=None
+    try:
+     batch=INVENTORY.new_scan_batch(a.get('ids'))
+     SCAN_CANCEL.clear()
+     threading.Thread(target=run_inventory_batch,args=(batch,),daemon=True).start()
+    except BaseException:
+     try:
+      if batch:
+       batch['state']='interrupted'
+       for item in batch['items']:item['state']='interrupted'
+       INVENTORY.record_scan_batch(batch)
+     finally:LOCK.release()
+     raise
+    return self.send({'ok':True,'id':batch['id']})
    elif path=='/api/storage/prefer':
     INVENTORY.prefer(a.get('id'),a.get('relative'),a.get('preferred'),a.get('note',''));return self.send({'ok':True})
    elif path=='/api/storage/revise':
@@ -1661,6 +1680,49 @@ def run_inventory_leased(task_key,device_id,hashing):
   result=INVENTORY.scan(device_id,SCAN_CANCEL.is_set,progress,hashing)
   JOURNAL.observe('inventory',task_key,result['state'],{'processed':result['processed'],'failed':result['failed'],'bytes_processed':result['bytes_processed']})
  except Exception as error:JOURNAL.observe('inventory',task_key,'failed',{'reason':type(error).__name__})
+
+def run_inventory_batch(batch):
+ items=batch['items'];total=len(items)
+ def save():
+  INVENTORY.record_scan_batch(batch)
+  JOURNAL.observe('inventory',batch['id'],batch['state'],{
+   'phase':'batch','total':total,'processed':sum(item['state'] in ('done','partial') for item in items),
+   'failed':sum(item['state'] in ('failed','offline') for item in items),'cancellable':batch['state']=='running'})
+ def progress(item,**counts):
+  item.update(counts);INVENTORY.record_scan_batch(batch)
+ try:
+  with LEASES.hold('inventory'):
+   save()
+   for item in items:
+    if SCAN_CANCEL.is_set():break
+    device=INVENTORY.devices(item['device'])[0]
+    if not device['online']:
+     item.update(state='offline',reason=device['status']);save();continue
+    try:
+     if NAS:server_media_location(device['root'],MEDIA_ROOT)
+     item['state']='running';save()
+     result=INVENTORY.scan(item['device'],SCAN_CANCEL.is_set,lambda **counts:progress(item,**counts),hashing=True)
+     item.update(result)
+    except (OSError,ValueError) as error:
+     item.update(state='failed',reason=type(error).__name__)
+    save()
+   if SCAN_CANCEL.is_set():
+    batch['state']='cancelled'
+    for item in items:
+     if item['state']=='queued':item['state']='cancelled'
+   else:
+    batch['state']='done' if all(item['state']=='done' for item in items) else 'partial'
+ except ResourceBusy:
+  batch['state']='failed'
+  for item in items:item.update(state='failed',reason='media_resource_busy')
+ except BaseException:
+  batch['state']='interrupted'
+  for item in items:
+   if item['state'] in ('queued','running'):item['state']='interrupted'
+  raise
+ finally:
+  try:save()
+  finally:LOCK.release()
 
 def quiesce():
  SHUTTING_DOWN.set();ORGANIZATION.stop();SCAN_CANCEL.set();SYNC_CANCEL.set();DUP_CANCEL.set();REVIEW.cancel.set()
