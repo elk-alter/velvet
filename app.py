@@ -53,7 +53,7 @@ if __name__=='__main__':
 DB_REVISION=0
 DB_MUTEX=threading.RLock()
 SHUTTING_DOWN=threading.Event()
-LAN=LanRuntime()
+LAN=LanRuntime(None if NAS else DATA)
 POST_LEASE=threading.Lock();ACTIVE_POSTS=0
 SCAN_CANCEL=threading.Event();SYNC_CANCEL=threading.Event();DUP_CANCEL=threading.Event();RESTORING=threading.Event()
 DB=DATA/'library.db'; LOCK=threading.Lock(); TOKEN=secrets.token_urlsafe(32)
@@ -168,6 +168,8 @@ ARTWORK.leases=LEASES
 if __name__=='__main__':LEASES.recover()
 from velvet.library_core import LibraryCore
 CORE=LibraryCore(db,DATA,presentation,identity_traits=identity_presentation)
+from velvet.backup_maintenance import BackupMaintenance
+BACKUP_MAINTENANCE=BackupMaintenance(CORE)
 CORE.excluded=LIBRARIES.exclusions
 CORE.filter_rows=LIBRARIES.filter_rows
 from velvet.file_review import FileReview
@@ -834,10 +836,18 @@ def watcher():
   try:
    if not RESTORING.is_set() and not SHUTTING_DOWN.is_set():
     scan(automatic=True)
-    if not any((DATA/'backups').glob('auto-'+time.strftime('%Y%m%d')+'*.zip')):
-     with LEASES.hold('backup','write'):CORE.backup('auto-'+time.strftime('%Y%m%d'))
   except Exception as e:STATUS['message']='扫描失败：'+str(e)
   time.sleep(max(30,int(config()['interval'])))
+
+def scheduled_backups():
+ while True:
+  if not RESTORING.is_set() and not SHUTTING_DOWN.is_set():
+   try:
+    if BACKUP_MAINTENANCE.due():
+     with LEASES.hold('backup','write'):BACKUP_MAINTENANCE.automatic()
+   except ResourceBusy:pass
+   except Exception:BACKUP_MAINTENANCE.schedule_error=True
+  time.sleep(60)
 PICKER_LOCK=threading.Lock()
 def choose_folder():
  if NAS:raise ValueError('NAS 模式请使用服务器目录路径')
@@ -1038,7 +1048,7 @@ class Handler(BaseHTTPRequestHandler):
     query=parse_qs(urlparse(self.path).query)
     return self.send(LIBRARIES.files(query.get('path',[''])[0],query.get('status',['all'])[0],query.get('search',[''])[0],int(query.get('offset',['0'])[0]),int(query.get('limit',['30'])[0])))
    if path=='/api/hierarchy':return self.send({'movies':CORE.hierarchy()})
-   if path=='/api/backups':return self.send({'backups':CORE.backups()})
+   if path=='/api/backups':return self.send(BACKUP_MAINTENANCE.snapshot())
    if path.startswith('/api/identification/'):
     row=self.video(path.rsplit('/',1)[-1])
     if not LIBRARIES.filter_rows([row]):raise ValueError('作品不存在或已排除')
@@ -1270,7 +1280,7 @@ class Handler(BaseHTTPRequestHandler):
    if path=='/api/lan/control':
     if NAS or self.lan_sessions() is not None or not RUNTIME.accepts_host(self.headers.get('Host')):
      return self.send({},status=403)
-    if a.get('action')=='stop':LAN.stop()
+    if a.get('action')=='stop':LAN.disable()
     elif a.get('action')=='start-managed':
      LAN.start_managed(Handler,primary=self.server,address=a.get('address'),port=a.get('port'),
                        username=a.get('username'),password=a.get('password'))
@@ -1522,7 +1532,7 @@ class Handler(BaseHTTPRequestHandler):
     else:raise ValueError('未知任务类型')
    elif path=='/api/backup':return self.send({'ok':True,'name':CORE.backup()})
    elif path=='/api/backup-validate':
-    CORE.validate_backup(a['name']);return self.send({'ok':True})
+    BACKUP_MAINTENANCE.verify(a['name']);return self.send({'ok':True})
    elif path in ('/api/restore','/api/restore-preview'):
     preview=path=='/api/restore-preview'
     if ARTWORK.status['running']:raise ValueError('请等待剧照下载完成后再恢复备份')
@@ -1864,16 +1874,16 @@ if __name__=='__main__':
  try:server=LocalServer((BIND,RUNTIME.port),Handler)
  except OSError as error:raise SystemExit('服务端口不可用，请检查已有实例或使用 --port；系统错误码 '+str(error.errno)) from None
  ORGANIZATION.locations.migrate();ORGANIZATION.jobs.recover()
- if not any((DATA/'backups').glob('auto-'+time.strftime('%Y%m%d')+'*.zip')):
-  with LEASES.hold('backup','write'):CORE.backup('auto-'+time.strftime('%Y%m%d'))
  JOURNAL.recover()
  JOURNAL.reconcile_sources(uncertain_remote=True)
  REVIEW.resume()
  if not NAS:ORGANIZATION.start()
  threading.Thread(target=watcher,daemon=True).start()
+ threading.Thread(target=scheduled_backups,daemon=True).start()
  threading.Thread(target=amane_watcher,daemon=True).start()
  (DATA/'runtime-instance.json').write_text(json.dumps({'url':RUNTIME.local_url,'token':TOKEN,'pid':os.getpid()}),'utf-8')
  print('Velvet: '+RUNTIME.local_url+'  Ctrl+C 退出',flush=True)
+ if not NAS:threading.Thread(target=LAN.restore,args=(Handler,server),daemon=True).start()
  if os.name!='nt':
   import signal
   pending_stop=threading.Event()
@@ -1885,7 +1895,7 @@ if __name__=='__main__':
  try:server.serve_forever()
  except KeyboardInterrupt:pass
  finally:
-  LAN.stop()
+  LAN.close()
   ORGANIZATION.stop()
   if ORGANIZATION.thread:ORGANIZATION.thread.join(10)
   server.server_close()

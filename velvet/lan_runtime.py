@@ -13,7 +13,8 @@ import socket
 import subprocess
 from threading import BoundedSemaphore, Event, Lock, Thread
 import time
-from .lan_certificates import address_qr, issue, server_context
+from .lan_certificates import address_qr, issue, load_identity, server_context
+from .lan_state import LanState
 
 
 COOKIE_NAME = '__Host-velvet-lan'
@@ -23,7 +24,7 @@ WINDOWS_NETWORK = """
 $ErrorActionPreference = 'Stop'
 $entry = Get-NetIPAddress -AddressFamily IPv4 -IPAddress $env:VELVET_LAN_PROBE_IP -ErrorAction Stop
 $profile = Get-NetConnectionProfile -InterfaceIndex $entry.InterfaceIndex -ErrorAction Stop
-@{prefix=$entry.PrefixLength;interface=$entry.InterfaceIndex;category=$profile.NetworkCategory.ToString()} | ConvertTo-Json -Compress
+@{prefix=$entry.PrefixLength;interface=$entry.InterfaceIndex;profile=$profile.InstanceID;category=$profile.NetworkCategory.ToString()} | ConvertTo-Json -Compress
 """
 WINDOWS_INTERFACES = """
 $ErrorActionPreference = 'Stop'
@@ -55,7 +56,7 @@ def interface_options():
 def interface_scope(address):
     ip = IPv4Address(address)
     if ip.is_loopback:
-        return IPv4Network(f'{ip}/32'), None
+        return IPv4Network(f'{ip}/32'), None, None
     if os.name != 'nt' or not any(ip in network for network in PRIVATE_NETWORKS):
         raise ValueError('请选择 Windows 专用网络上的局域网 IPv4 地址')
     try:
@@ -66,26 +67,37 @@ def interface_scope(address):
         profile = json.loads(response.stdout)
         network = IPv4Network((ip, profile['prefix']), strict=False)
         interface = int(profile['interface'])
+        profile_id = profile['profile']
+        if not isinstance(profile_id, str) or not profile_id:
+            raise ValueError('Missing network profile')
     except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as error:
         raise ValueError('无法核对所选网卡地址') from error
     if profile['category'] != 'Private' or not any(network.subnet_of(private) for private in PRIVATE_NETWORKS):
         raise ValueError('所选网卡必须连接到 Windows 专用局域网')
-    return network, interface
+    return network, interface, profile_id
 
 
 class OwnerSessions:
-    def __init__(self, username, password):
+    def __init__(self, username, password=None, *, saved=None):
         if not isinstance(username, str) or not 1 <= len(username.strip()) <= 64:
             raise ValueError('请输入 1–64 字符的管理员账号')
-        if not isinstance(password, str) or not 12 <= len(password) <= 128:
-            raise ValueError('管理员密码长度须为 12–128 字符')
         self.username = username.strip()
-        self.salt = secrets.token_bytes(16)
-        self.digest = self._hash(password)
+        if saved is None:
+            if not isinstance(password, str) or not 12 <= len(password) <= 128:
+                raise ValueError('管理员密码长度须为 12–128 字符')
+            self.salt = secrets.token_bytes(16)
+            self.digest = self._hash(password)
+        else:
+            self.salt, self.digest = bytes.fromhex(saved['salt']), bytes.fromhex(saved['digest'])
+            if len(self.salt) != 16 or len(self.digest) != 64:
+                raise ValueError('局域网登录配置无效')
         self.lock = Lock()
         self.workers = BoundedSemaphore(2)
         self.attempts = {}
         self.sessions = {}
+
+    def verifier(self):
+        return {'username': self.username, 'salt': self.salt.hex(), 'digest': self.digest.hex()}
 
     def _hash(self, password):
         return hashlib.scrypt(password.encode('utf-8'), salt=self.salt, n=2**14, r=8, p=1)
@@ -214,9 +226,12 @@ class OwnerServer(ThreadingHTTPServer):
 
 
 class LanRuntime:
-    def __init__(self):
+    def __init__(self, data=None):
         self.server = None
         self.lock = Lock()
+        self.config_lock = Lock()
+        self.state = LanState(data) if os.name == 'nt' and data is not None else None
+        self.closed = False
         self.reason = ''
 
     def status(self):
@@ -234,6 +249,8 @@ class LanRuntime:
         state.update(interfaces=interfaces, network_error=network_error,
                      dependencies=all(find_spec(name) for name in ('cryptography','qrcode')),
                      fingerprint=hashlib.sha256(ca).hexdigest() if ca else '')
+        with self.lock:
+            state['expires'] = self.server.expires if self.server and self.server.certificate == ca else None
         return state
 
     def certificate(self):
@@ -253,22 +270,69 @@ class LanRuntime:
             context.load_cert_chain(certificate, private_key, password=lambda: '')
         except OSError as error:
             raise ValueError('无法加载 HTTPS 证书和私钥') from error
-        self._listen(handler, primary, address, port, scope, context, OwnerSessions(username, password))
+        with self.config_lock:
+            self._listen(handler, primary, address, port, scope, context, OwnerSessions(username, password))
 
     def start_managed(self, handler, *, primary, address, port, username, password):
         if not isinstance(address, str):
             raise ValueError('请选择局域网地址')
-        scope = interface_scope(address)
         if not find_spec('qrcode'):
             raise ValueError('请先安装局域网依赖 requirements-lan.txt')
-        sessions = OwnerSessions(username, password)
-        context, certificate, expires = issue(address)
-        self._listen(handler, primary, address, port, scope, context, sessions, certificate, expires)
+        with self.config_lock:
+            scope = interface_scope(address)
+            sessions = OwnerSessions(username, password)
+            identity = issue(address)
+            context, certificate, expires = load_identity(identity)
+            self._listen(handler, primary, address, port, scope, context, sessions, certificate, expires)
+            if self.state is not None:
+                try:
+                    self.state.save({'address': address, 'port': port, 'scope': [str(scope[0]), *scope[1:]],
+                                     'identity': identity, 'owner': sessions.verifier()})
+                except OSError as error:
+                    self.stop()
+                    raise ValueError('无法保存受保护的局域网配置，HTTPS 入口已关闭') from error
+
+    def restore(self, handler, primary):
+        if self.state is None:
+            return
+        with self.config_lock:
+            if self.closed or self.status()['running']:
+                return
+            try:
+                config = self.state.read()
+                if config is None:
+                    return
+                address = config['address']
+                scope = interface_scope(address)
+                if config['scope'] != [str(scope[0]), *scope[1:]]:
+                    raise ValueError('已保存的局域网网卡或网络已变更，请重新启用。')
+                context, certificate, expires = load_identity(config['identity'])
+                owner = config['owner']
+                sessions = OwnerSessions(owner['username'], saved=owner)
+                self._listen(handler, primary, address, config['port'], scope, context, sessions, certificate, expires)
+            except (OSError, KeyError, TypeError, ValueError):
+                with self.lock:
+                    self.reason = '无法恢复已保存的局域网入口。请核对网卡、证书有效期和 Windows 账号后重新启用。'
+
+    def disable(self):
+        with self.config_lock:
+            try:
+                if self.state is not None:
+                    self.state.clear()
+            finally:
+                self.stop()
+
+    def close(self):
+        with self.config_lock:
+            self.closed = True
+            self.stop()
 
     def _listen(self, handler, primary, address, port, scope, context, sessions, certificate=None, expires=None):
         if type(port) is not int or not 1 <= port <= 65535:
             raise ValueError('请输入有效的局域网端口')
         with self.lock:
+            if self.closed:
+                raise ValueError('Velvet 服务正在关闭')
             if self.server is not None:
                 raise ValueError('请先停止当前局域网入口')
             try:

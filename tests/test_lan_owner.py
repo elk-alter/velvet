@@ -1,6 +1,7 @@
 import json
 from http.client import HTTPConnection, HTTPSConnection, IncompleteRead
 from importlib.util import find_spec
+import os
 import shutil
 import socket
 import ssl
@@ -171,3 +172,48 @@ class LanOwnerTests(unittest.TestCase):
         self.assertIn(b'<svg', self.request('/api/lan/qr', remote=False)[2])
         self.assertEqual(self.control({'action': 'stop'})[0], 200)
         self.assertEqual(self.request('/api/lan/certificate', remote=False)[0], 404)
+
+    @unittest.skipUnless(os.name == 'nt' and find_spec('cryptography') and find_spec('qrcode'),
+                         'Windows DPAPI and managed HTTPS dependencies are required')
+    def test_managed_https_restores_trust_with_new_sessions_after_restart(self):
+        from velvet.lan_runtime import LanRuntime
+        self.assertEqual(self.control({'action': 'stop'})[0], 200)
+        start = {'action': 'start-managed', 'address': '127.0.0.1', 'port': self.port, **self.credentials}
+        self.assertEqual(self.control(start)[0], 200)
+        ca = self.request('/api/lan/certificate', remote=False)[2]
+        self.client_tls = ssl.create_default_context(cadata=ca)
+        old_cookie = self.sign_in()
+        protected = self.app.LAN.state.path.read_bytes()
+        self.assertNotIn(b'PRIVATE KEY', protected)
+        self.assertNotIn(self.credentials['password'].encode(), protected)
+
+        self.app.LAN.close()
+        restored = self.app.LAN = LanRuntime(self.app.DATA)
+        self.addCleanup(restored.close)
+        restored.restore(self.app.Handler, self.local)
+        self.assertTrue(restored.status()['running'])
+        self.assertEqual(restored.certificate(), ca)
+        self.assertEqual(self.request('/api/context', headers=old_cookie)[0], 401)
+        self.assertEqual(self.request('/api/context', headers=self.sign_in())[0], 200)
+
+        self.assertEqual(self.control({'action': 'stop'})[0], 200)
+        self.assertFalse(restored.state.path.exists())
+        restored.restore(self.app.Handler, self.local)
+        self.assertFalse(restored.status()['running'])
+
+    @unittest.skipUnless(os.name == 'nt' and find_spec('cryptography') and find_spec('qrcode'),
+                         'Windows DPAPI and managed HTTPS dependencies are required')
+    def test_managed_https_fails_closed_after_network_change(self):
+        from velvet.lan_runtime import LanRuntime, interface_scope
+        self.assertEqual(self.control({'action': 'stop'})[0], 200)
+        start = {'action': 'start-managed', 'address': '127.0.0.1', 'port': self.port, **self.credentials}
+        self.assertEqual(self.control(start)[0], 200)
+        self.app.LAN.close()
+        restored = self.app.LAN = LanRuntime(self.app.DATA)
+        self.addCleanup(restored.close)
+        subnet, index, _ = interface_scope('127.0.0.1')
+        with patch('velvet.lan_runtime.interface_scope', return_value=(subnet, index, 'changed-profile')):
+            restored.restore(self.app.Handler, self.local)
+        self.assertFalse(restored.status()['running'])
+        self.assertTrue(restored.status()['reason'])
+        self.assertEqual(self.request('/api/health', remote=False)[0], 200)

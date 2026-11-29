@@ -1,6 +1,7 @@
 """Issue a local HTTPS identity without retaining the certificate signing key."""
 
 from datetime import datetime, timedelta, timezone
+import base64
 from ipaddress import IPv4Address, IPv4Network
 import io
 from pathlib import Path
@@ -53,15 +54,27 @@ def issue(address):
         .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
         .sign(signer, hashes.SHA256())
     )
+    return {
+        'certificate': leaf.public_bytes(serialization.Encoding.PEM).decode('ascii'),
+        'key': leaf_key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                      serialization.NoEncryption()).decode('ascii'),
+        'authority': base64.b64encode(root.public_bytes(serialization.Encoding.DER)).decode('ascii'),
+        'expires': expiry.timestamp(),
+    }
+
+
+def load_identity(identity):
+    expires = float(identity['expires'])
+    if not datetime.now(timezone.utc).timestamp() < expires:
+        raise ValueError('HTTPS 证书已过期，请重新启用并在客户端信任新证书。')
     context = server_context()
     with tempfile.TemporaryDirectory(prefix='velvet-lan-tls-') as directory:
         certificate = Path(directory) / 'certificate.pem'
         key = Path(directory) / 'key.pem'
-        certificate.write_bytes(leaf.public_bytes(serialization.Encoding.PEM))
-        key.write_bytes(leaf_key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
-                                              serialization.NoEncryption()))
+        certificate.write_bytes(identity['certificate'].encode('ascii'))
+        key.write_bytes(identity['key'].encode('ascii'))
         context.load_cert_chain(certificate, key)
-    return context, root.public_bytes(serialization.Encoding.DER), expiry.timestamp()
+    return context, base64.b64decode(identity['authority'], validate=True), expires
 
 
 def address_qr(address):

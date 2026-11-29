@@ -144,7 +144,36 @@ async function renderDuplicatesManager(){renderManagerShell('重复检查','<div
 function scheduleDuplicateRefresh(){clearTimeout(duplicatesTimer);if(managerNavigationState.route==='duplicates')duplicatesTimer=setTimeout(async()=>{if(managerNavigationState.route!=='duplicates')return;await loadDuplicates();scheduleDuplicateRefresh()},5000)}
 async function renderGeneralSettings(){const [data,health,tasks]=await Promise.all([managerGet('/api/context'),managerGet('/api/health'),managerGet('/api/tasks')]);library={...library,...data};token=data.token;const cfg=data.settings;renderManagerShell('常规设置',`<section class="settingsSection"><h3>扫描与运行</h3><p class="muted">媒体目录和单库自动化在“媒体库”中配置。这里仅控制全局扫描间隔。</p><label>扫描间隔（秒）<input id="systemInterval" type="number" min="30" value="${Number(cfg.interval)||300}"></label></section><section class="settingsSection"><h3>运行状态</h3><dl class="settingsFacts"><dt>版本</dt><dd>${esc(health.version)}</dd><dt>服务</dt><dd>${health.draining?'正在安全停止':'运行正常'}</dd><dt>后台任务</dt><dd>${esc(taskResourceText(tasks.resources))} <button onclick="goManage('ledger')">查看任务</button></dd><dt>诊断</dt><dd>启动或网络异常时可导出诊断，检查代理、来源凭据和媒体库目录状态。 <button onclick="exportDiagnostics()">导出诊断</button></dd><dt>运行方式</dt><dd>${data.server_mode?'NAS / 网页访问':'本机服务'}</dd><dt>FFmpeg</dt><dd>${data.ffmpeg?'可用':'未安装'}</dd><dt>ffprobe</dt><dd>${data.ffprobe?'可用':'未安装'}</dd><dt>媒体库</dt><dd>${data.folders.length} 个目录 · <button onclick="showMediaLibraries()">管理媒体库</button></dd></dl></section>`,`<button class="accent" onclick="saveGeneralSettings()">保存常规设置</button>`)}
 async function saveGeneralSettings(){const ticket=managerRouteEpoch;try{await api('/api/settings',{interval:Number($('systemInterval').value)});toast('常规设置已保存');if(ticket===managerRouteEpoch)goManage('general',{}, {replace:true})}catch(error){toast(error.message)}}
-async function renderBackupSettings(){const data=await managerGet('/api/backups');renderManagerShell('备份与恢复',`<p class="muted">备份主片库、偏好与配置。图片缓存和独立来源缓存库不包含在主片库备份中。</p><button class="accent" onclick="createBackup()">创建备份</button><div>${data.backups.map(backup=>`<div class="folder"><div><strong>${esc(backup.name)}</strong><small>${(backup.size/1048576).toFixed(2)} MB</small></div><button data-name="${esc(backup.name)}" onclick="restoreBackup(this.dataset.name)">校验并恢复</button></div>`).join('')||'<p class="muted">尚无备份</p>'}</div>`)}
+async function renderBackupSettings(){
+ const data=await managerGet('/api/backups'),checked=data.latest_verification;
+ const bytes=value=>new Intl.NumberFormat('zh-CN',{maximumFractionDigits:1}).format(Number(value||0)/1048576)+' MB';
+ const time=checked?new Date(checked.verified_at*1000).toLocaleString():'';
+ renderManagerShell('备份与恢复',`
+  <section class="settingsSection">
+   <h3>备份状态</h3>
+   <dl class="settingsFacts">
+    <dt>磁盘可用</dt><dd>${esc(bytes(data.free_bytes))}</dd>
+    <dt>在线备份</dt><dd>${esc(bytes(data.backup_bytes))}</dd>
+    <dt>封面和截图缓存</dt><dd>${esc(bytes(data.cache_bytes))}</dd>
+    <dt>自动备份</dt><dd>${data.auto_error?'最近一次尝试失败，请检查数据目录和可用空间':'每天运行时创建'}</dd>
+    <dt>最近校验</dt><dd>${checked?`${esc(checked.name)} · ${esc(time)} · ${checked.valid?'通过':'失败'}`:'尚无可用校验记录'}</dd>
+   </dl>
+   <p class="muted">在线备份包含主片库、偏好和配置。含独立刮削库与可选图片缓存的完整备份由主机端离线维护工具创建。</p>
+   <button class="accent" onclick="createBackup()">创建在线备份</button>
+  </section>
+  <section class="settingsSection"><h3>已有在线备份</h3>
+   ${data.backups.map(backup=>`<div class="folder"><div><strong>${esc(backup.name)}</strong><small>${esc(bytes(backup.size))}</small></div><div class="row">
+    <button data-name="${esc(backup.name)}" onclick="verifyBackup(this)">校验</button>
+    <button data-name="${esc(backup.name)}" onclick="restoreBackup(this.dataset.name)">校验并恢复</button></div></div>`).join('')||'<p class="muted">尚无备份</p>'}
+  </section>`);
+}
+async function verifyBackup(button){
+ const ticket=managerRouteEpoch;
+ button.disabled=true;
+ try{await api('/api/backup-validate',{name:button.dataset.name});toast('备份校验通过')}
+ catch(error){toast(error.message)}
+ finally{if(ticket===managerRouteEpoch)await goManage('backups',{}, {replace:true});}
+}
 createBackup=async function(){const ticket=managerRouteEpoch;try{const result=await api('/api/backup',{});toast('备份已创建：'+result.name);if(ticket===managerRouteEpoch)goManage('backups',{}, {replace:true})}catch(error){toast(error.message)}};
 const managerExecuteRestore=executeRestore;executeRestore=async function(name,reconciliation){if(await managerExecuteRestore(name,reconciliation)&&managerNavigationState.route==='backups')goManage('backups',{}, {replace:true})};
 
@@ -164,7 +193,8 @@ async function renderLanSettings(){
     <div class="row"><a id="lanAddress" href="${esc(state.address)}" target="_blank" rel="noopener">${esc(state.address)}</a><button type="button" id="lanCopy">复制地址</button></div>
     <p>让设备连接同一个专用网络，再打开地址或扫码。在客户端首次按系统指引信任证书，然后用管理员账号登录。</p>
     ${state.fingerprint?`<a href="/api/lan/certificate" download="velvet-lan.cer">下载本次 HTTPS 信任证书</a>
-     <p class="path">证书 SHA-256 ${esc(state.fingerprint)}</p><img class="lanQr" src="/api/lan/qr" alt="局域网连接地址二维码" width="144" height="144">`:''}
+     <p class="path">证书 SHA-256 ${esc(state.fingerprint)}</p><img class="lanQr" src="/api/lan/qr" alt="局域网连接地址二维码" width="144" height="144">
+     ${state.expires?`<p class="muted">证书有效期至 ${esc(new Date(state.expires*1000).toLocaleString())}</p>`:''}`:''}
     <p class="muted">连不上时，检查 Windows 防火墙是否允许专用网络的本地子网访问该端口，以及路由器是否隔离了访客设备。</p>
     <p id="lanStatus" role="status"></p>
    </section>`);
@@ -179,6 +209,7 @@ async function renderLanSettings(){
   <section class="settingsSection">
    <h3>为同一网络中的设备开启访问</h3>
    <p>管理员可在另一台设备登录并管理现有片库。</p>
+   <p class="muted">开启后，Windows 主机会在服务重启时按原网络恢复。手动关闭会清除此配置，重新开启时会生成新证书。</p>
    ${state.reason||state.network_error?`<p role="status">${esc(state.reason||state.network_error)}</p>`:''}
    ${state.dependencies?'':'<p>请先安装 requirements-lan.txt 中的局域网组件，再重新打开本页。</p>'}
    ${state.interfaces.some(item=>item.category==='Private')?'':'<p>未找到可用的 Windows 专用网络。确认 Wi-Fi 受信后，可在 Windows 网络设置将其切换为专用。</p>'}

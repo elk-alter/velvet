@@ -206,15 +206,17 @@ class LibraryCore:
  def backup(self,prefix='manual'):
   target=self.data/'backups';target.mkdir(exist_ok=True)
   name=prefix+'-'+time.strftime('%Y%m%d-%H%M%S')+'-'+str(time.time_ns()%1000000)+'.zip';out=target/name
-  with tempfile.TemporaryDirectory(dir=self.data) as temp:
+  with tempfile.TemporaryDirectory(dir=target,prefix='.backup-') as temp:
    dbpath=Path(temp)/'library.db'
    with self.db() as source:
     with closing(sqlite3.connect(dbpath)) as dest:source.backup(dest)
-   with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED) as z:
+   staged=Path(temp)/'backup.zip'
+   with zipfile.ZipFile(staged,'w',zipfile.ZIP_DEFLATED) as z:
     z.write(dbpath,'library.db');z.writestr('manifest.json',json.dumps({'schema':1,'version':(Path(__file__).resolve().parents[1]/'VERSION').read_text('utf-8-sig').strip(),'created':time.time()}))
     for file in ('settings.json','tag_rules.json'):
      p=self.data/file
      if p.exists():z.write(p,file)
+   staged.replace(out)
   return name
  def backups(self):
   target=self.data/'backups';return [{'name':p.name,'size':p.stat().st_size,'created':p.stat().st_mtime} for p in sorted(target.glob('*.zip'),key=lambda p:p.stat().st_mtime,reverse=True)]
