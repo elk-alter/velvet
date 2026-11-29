@@ -1262,18 +1262,20 @@ class Handler(BaseHTTPRequestHandler):
     return self.send({'ok':True})
    if path=='/api/runtime/stop':
     quiesce()
-    if stopping_busy(own_posts=1):return self.send({'ok':False,'waiting':True})
-    self.send({'ok':True,'waiting':False});threading.Thread(target=self.server.shutdown,daemon=True).start();return
+    blockers=stopping_blockers(own_posts=1)
+    if blockers:return self.send({'ok':False,'waiting':True,'blockers':blockers})
+    primary=getattr(self.server,'primary',self.server)
+    self.send({'ok':True,'waiting':False});threading.Thread(target=primary.shutdown,daemon=True).start();return
    if SHUTTING_DOWN.is_set() and path!='/api/task-cancel':raise ValueError('服务正在安全停止，请稍后操作')
    if path=='/api/lan/control':
     if NAS or self.lan_sessions() is not None or not RUNTIME.accepts_host(self.headers.get('Host')):
      return self.send({},status=403)
     if a.get('action')=='stop':LAN.stop()
     elif a.get('action')=='start-managed':
-     LAN.start_managed(Handler,address=a.get('address'),port=a.get('port'),
+     LAN.start_managed(Handler,primary=self.server,address=a.get('address'),port=a.get('port'),
                        username=a.get('username'),password=a.get('password'))
     elif a.get('action')=='start':
-     LAN.start(Handler,address=a.get('address'),port=a.get('port'),certificate=a.get('certificate'),
+     LAN.start(Handler,primary=self.server,address=a.get('address'),port=a.get('port'),certificate=a.get('certificate'),
                private_key=a.get('private_key'),username=a.get('username'),password=a.get('password'))
     else:raise ValueError('局域网操作无效')
     return self.send(LAN.status())
@@ -1819,20 +1821,31 @@ def quiesce():
  SHUTTING_DOWN.set();ORGANIZATION.stop();SCAN_CANCEL.set();SYNC_CANCEL.set();DUP_CANCEL.set();REVIEW.cancel.set()
  for engine in BUILTIN_ENGINES.values():engine.paused.set()
 
-def stopping_busy(own_posts=0):
- if (ACTIVE_POSTS>own_posts or bool(ORGANIZATION.thread and ORGANIZATION.thread.is_alive())
-     or RESTORING.is_set() or any(lock.locked() for lock in
-      (ARTWORK.lock,LOCK,AMANE_LOCK,DUP_LOCK,SUBMIT_LOCK,REVIEW.lock))
-     or PEOPLE.state.get('running') or any(engine.worker_lock.locked() for engine in BUILTIN_ENGINES.values())):return True
- if not POLL_LOCK.acquire(False):return True
+def stopping_blockers(own_posts=0):
+ blockers=[]
+ if ACTIVE_POSTS>own_posts:blockers.append('request')
+ if ORGANIZATION.thread and ORGANIZATION.thread.is_alive():blockers.append('organization')
+ if RESTORING.is_set():blockers.append('restore')
+ for kind,lock in (('artwork',ARTWORK.lock),('scan',LOCK),('scrape',AMANE_LOCK),
+                   ('duplicates',DUP_LOCK),('submit',SUBMIT_LOCK),('quality',REVIEW.lock)):
+  if lock.locked():blockers.append(kind)
+ if PEOPLE.state.get('running'):blockers.append('people')
+ if any(engine.worker_lock.locked() for engine in BUILTIN_ENGINES.values()):blockers.append('metadata')
+ if blockers:return blockers
+ if not POLL_LOCK.acquire(False):return ['scrape']
  try:
-  if not SHUTTING_DOWN.is_set():return True
+  if not SHUTTING_DOWN.is_set():return ['not_draining']
   # The poll worker cannot hold this process-owned lease while the lock is ours.
   LEASES.release(POLL_OWNER)
-  return any(row['kind']!='organize-reconcile' for row in LEASES.active())
+  kinds={row['kind'] for row in LEASES.active()}-{'organize-reconcile'}
+  supported={'playback','scan','backup','restore','review','inventory','scrape-poll','organize'}
+  return sorted((kinds & supported)|({'resource'} if kinds-supported else set()))
  except sqlite3.OperationalError:
-  return True
+  return ['database_busy']
  finally:POLL_LOCK.release()
+
+def stopping_busy(own_posts=0):
+ return bool(stopping_blockers(own_posts))
 
 def stop_on_signal(server):
  quiesce()

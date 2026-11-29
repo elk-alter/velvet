@@ -12,6 +12,15 @@ from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parent
+STOP_REASON = {
+    'request': '正在处理请求', 'organization': '正在整理文件', 'restore': '正在恢复资料',
+    'artwork': '正在处理图片', 'scan': '正在扫描媒体库', 'scrape': '正在同步元数据',
+    'duplicates': '正在比对重复项', 'submit': '正在提交刮削任务', 'quality': '正在检查文件',
+    'people': '正在更新人物资料', 'metadata': '正在处理元数据', 'playback': '仍有播放连接',
+    'backup': '正在备份', 'review': '正在检查文件', 'inventory': '正在盘点',
+    'scrape-poll': '正在同步元数据', 'organize': '正在整理文件',
+    'resource': '仍有资源占用', 'database_busy': '数据库忙', 'not_draining': '服务尚未进入停止状态',
+}
 
 
 def request(url, token=None):
@@ -54,8 +63,10 @@ def wait_exit(pid, deadline):
 def stop(data, timeout):
     record = local_instance(data)
     deadline = time.monotonic()+timeout
+    blockers = []
     while time.monotonic() < deadline:
         response = request(record['url']+'/api/runtime/stop', record['token'])
+        blockers = [STOP_REASON[key] for key in response.get('blockers', []) if key in STOP_REASON]
         if response.get('ok'):
             while time.monotonic() < deadline:
                 try:request(record['url']+'/api/health')
@@ -67,7 +78,8 @@ def stop(data, timeout):
         time.sleep(.5)
     try:request(record['url']+'/api/runtime/resume', record['token'])
     except URLError:pass
-    raise ValueError('Tasks did not stop before timeout; no process was force-killed')
+    details = '（' + '、'.join(dict.fromkeys(blockers)) + '）' if blockers else ''
+    raise ValueError('Tasks did not stop before timeout; no process was force-killed'+details)
 
 
 def start(data, port, timeout):

@@ -244,7 +244,7 @@ class LanRuntime:
         address = self.status()['address']
         return address_qr(address) if address and find_spec('qrcode') else None
 
-    def start(self, handler, *, address, port, certificate, private_key, username, password):
+    def start(self, handler, *, primary, address, port, certificate, private_key, username, password):
         if not all(isinstance(value, str) and value for value in (address, certificate, private_key)):
             raise ValueError('请选择地址和 HTTPS 证书')
         scope = interface_scope(address)
@@ -253,9 +253,9 @@ class LanRuntime:
             context.load_cert_chain(certificate, private_key, password=lambda: '')
         except OSError as error:
             raise ValueError('无法加载 HTTPS 证书和私钥') from error
-        self._listen(handler, address, port, scope, context, OwnerSessions(username, password))
+        self._listen(handler, primary, address, port, scope, context, OwnerSessions(username, password))
 
-    def start_managed(self, handler, *, address, port, username, password):
+    def start_managed(self, handler, *, primary, address, port, username, password):
         if not isinstance(address, str):
             raise ValueError('请选择局域网地址')
         scope = interface_scope(address)
@@ -263,9 +263,9 @@ class LanRuntime:
             raise ValueError('请先安装局域网依赖 requirements-lan.txt')
         sessions = OwnerSessions(username, password)
         context, certificate, expires = issue(address)
-        self._listen(handler, address, port, scope, context, sessions, certificate, expires)
+        self._listen(handler, primary, address, port, scope, context, sessions, certificate, expires)
 
-    def _listen(self, handler, address, port, scope, context, sessions, certificate=None, expires=None):
+    def _listen(self, handler, primary, address, port, scope, context, sessions, certificate=None, expires=None):
         if type(port) is not int or not 1 <= port <= 65535:
             raise ValueError('请输入有效的局域网端口')
         with self.lock:
@@ -279,6 +279,7 @@ class LanRuntime:
                 raise ValueError('无法监听所选网卡，请核对地址和端口权限') from error
             server.certificate = certificate
             server.expires = expires
+            server.primary = primary
             try:
                 Thread(target=server.serve_forever, name='velvet-lan', daemon=True).start()
             except BaseException:

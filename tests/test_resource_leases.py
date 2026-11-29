@@ -61,7 +61,9 @@ class LeaseTests(unittest.TestCase):
                 return json.loads(reply.read())
 
             try:
-                self.assertTrue(stop()['waiting'])
+                pending=stop()
+                self.assertTrue(pending['waiting'])
+                self.assertEqual(pending['blockers'],['scrape-poll'])
                 with app.db() as db:
                     self.assertEqual([row[0] for row in db.execute('SELECT owner FROM resource_claims')],[unrelated])
                 release(unrelated)

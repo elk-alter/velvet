@@ -27,6 +27,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
@@ -49,6 +50,13 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
           npm install --no-save --package-lock=false playwright@1.65.1
+      - name: Rehearse upgrade and rollback from both Alpha baselines
+        if: runner.os == 'Windows'
+        run: |
+          foreach ($version in @('v0.1.0-alpha.15', 'v0.1.0-alpha.16')) {
+            python scripts/rehearse_upgrade.py --baseline $version 2>&1 | Tee-Object -FilePath upgrade.log -Append
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - name: Check LAN login and remote operation in Edge
         if: runner.os == 'Windows'
         env:
@@ -64,4 +72,5 @@ jobs:
           path: |
             suite.log
             browser.log
+            upgrade.log
           if-no-files-found: ignore

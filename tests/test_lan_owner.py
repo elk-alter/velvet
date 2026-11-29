@@ -33,7 +33,8 @@ class LanOwnerTests(unittest.TestCase):
         self.addCleanup(fixtures.FeatureTests.tearDown, self)
         self.addCleanup(self.app.LAN.stop)
         self.local = self.app.LocalServer(('127.0.0.1', 0), self.app.Handler)
-        Thread(target=self.local.serve_forever, daemon=True).start()
+        self.local_thread = Thread(target=self.local.serve_forever, daemon=True)
+        self.local_thread.start()
         self.addCleanup(self.local.server_close)
         self.addCleanup(self.local.shutdown)
         self.credentials = {'username': 'fixture-owner', 'password': 'fixture-owner-passphrase'}
@@ -116,6 +117,15 @@ class LanOwnerTests(unittest.TestCase):
         self.assertEqual(self.request('/api/health', remote=False)[0], 200)
         self.assertEqual(self.control(self.configuration)[0], 200)
         self.assertEqual(self.request('/api/context', headers=cookie)[0], 401)
+
+    def test_remote_owner_stops_the_primary_service(self):
+        cookie = self.sign_in()
+        status, _, payload = self.request('/api/runtime/stop', '{}', headers={
+            **cookie, 'Content-Type': 'application/json', 'X-Velvet-Token': self.app.TOKEN})
+        self.assertEqual(status, 200)
+        self.assertTrue(json.loads(payload)['ok'])
+        self.local_thread.join(5)
+        self.assertFalse(self.local_thread.is_alive())
 
     def test_network_change_stops_the_remote_listener_and_keeps_local_access(self):
         self.sign_in()
