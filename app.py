@@ -405,6 +405,7 @@ AMANE_STATUS={'connected':False,'synced':0,'message':'等待连接','last_sync':
 AMANE_LOCK=threading.Lock()
 SUBMIT_LOCK=threading.Lock()
 POLL_LOCK=threading.Lock()
+POLL_OWNER=secrets.token_hex(16)
 BUILTIN_LOCK=threading.Lock()
 BUILTIN_ENGINES={}
 
@@ -629,9 +630,19 @@ def submit_scrape_codes(codes,use_cache=False):
    failures.append({'code':code,'error':str(e)[:200]})
  return {'submitted':len(submitted),'skipped':skipped,'failures':failures}
 
-def poll_scrapes():
+def poll_scrapes(reconcile=False):
  if RESTORING.is_set() or SHUTTING_DOWN.is_set() or not POLL_LOCK.acquire(False):return
- try:return _poll_scrapes()
+ try:
+  if RESTORING.is_set() or SHUTTING_DOWN.is_set():return
+  if not reconcile:return _poll_scrapes()
+  # This lock covers acquisition, polling, journal reconciliation and release.
+  # Retry any interrupted release before entering the normal admission queue.
+  LEASES.release(POLL_OWNER)
+  try:
+   if LEASES.try_acquire('scrape-poll',owner=POLL_OWNER) is None:raise ResourceBusy()
+   _poll_scrapes()
+   JOURNAL.reconcile_sources()
+  finally:LEASES.release(POLL_OWNER)
  finally:POLL_LOCK.release()
 
 def _poll_scrapes():
@@ -799,8 +810,7 @@ def amane_watcher():
  while True:
   if RESTORING.is_set() or SHUTTING_DOWN.is_set():time.sleep(1);continue
   try:
-   with LEASES.hold('scrape-poll'):
-    poll_scrapes();JOURNAL.reconcile_sources()
+   poll_scrapes(reconcile=True)
   except Exception as e:AMANE_STATUS.update(connected=False,message=str(e)[:200])
   # A blocked metadata poll must not stall independent file-review/cache queues.
   if not REVIEW.cancel.is_set():REVIEW.resume()
@@ -1729,11 +1739,19 @@ def quiesce():
  for engine in BUILTIN_ENGINES.values():engine.paused.set()
 
 def stopping_busy(own_posts=0):
- return (ACTIVE_POSTS>own_posts or bool(ORGANIZATION.thread and ORGANIZATION.thread.is_alive())
-         or any(row['kind']!='organize-reconcile' for row in LEASES.active())
-         or RESTORING.is_set() or any(lock.locked() for lock in
-          (POLL_LOCK,ARTWORK.lock,LOCK,AMANE_LOCK,DUP_LOCK,SUBMIT_LOCK,REVIEW.lock))
-         or PEOPLE.state.get('running') or any(engine.worker_lock.locked() for engine in BUILTIN_ENGINES.values()))
+ if (ACTIVE_POSTS>own_posts or bool(ORGANIZATION.thread and ORGANIZATION.thread.is_alive())
+     or RESTORING.is_set() or any(lock.locked() for lock in
+      (ARTWORK.lock,LOCK,AMANE_LOCK,DUP_LOCK,SUBMIT_LOCK,REVIEW.lock))
+     or PEOPLE.state.get('running') or any(engine.worker_lock.locked() for engine in BUILTIN_ENGINES.values())):return True
+ if not POLL_LOCK.acquire(False):return True
+ try:
+  if not SHUTTING_DOWN.is_set():return True
+  # The poll worker cannot hold this process-owned lease while the lock is ours.
+  LEASES.release(POLL_OWNER)
+  return any(row['kind']!='organize-reconcile' for row in LEASES.active())
+ except sqlite3.OperationalError:
+  return True
+ finally:POLL_LOCK.release()
 
 def stop_on_signal(server):
  quiesce()

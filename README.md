@@ -17,6 +17,10 @@ AI 辅助开发 · 本地优先 · 元数据自动整理 · 影片 / 版本 / �
 
 </div>
 
+## alpha.16 修复
+
+- 刮削轮询释放读锁遇到数据库暂时繁忙后，下次轮询或停机会重试释放，让服务可以正常关闭并继续升级。 [版本说明](docs/RELEASE-0.1.0-alpha.16.md)
+
 ## alpha.15 新增
 
 - 从硬盘首页选中多个登记位置，批量盘点后直接查看本批文件。
@@ -205,7 +209,7 @@ python -m unittest discover -s . -p "test_*.py"
 - [文件质量与待处理](docs/FILE-QUALITY.md)
 - [完整功能清单](docs/FEATURES.md) · [需求与验收](docs/REQUIREMENTS.md) · [迭代路线图](docs/ROADMAP.md)
 - [使用与配置](docs/USAGE.md) · [管理区导航](docs/MANAGEMENT-NAVIGATION.md) · [部署与升级](docs/DEPLOYMENT.md)
-- [架构](docs/ARCHITECTURE.md) · [发布流程](docs/RELEASING.md) · [本版说明](docs/RELEASE-0.1.0-alpha.15.md)
+- [架构](docs/ARCHITECTURE.md) · [发布流程](docs/RELEASING.md) · [本版说明](docs/RELEASE-0.1.0-alpha.16.md)
 
 当前差距与后续版本见 [产品审查](docs/POST-ALPHA-AUDIT.md) 和 [迭代计划](docs/POST-ALPHA-PLAN.md)，自动识别说明见 [自动标记](docs/AUTOMATIC-MARKS.md)。
 

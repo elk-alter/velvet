@@ -1,4 +1,5 @@
 import json
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -6,6 +7,7 @@ import time
 import unittest
 from http.client import HTTPConnection
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 import test_features as fixtures
 from builtin_scraper import Engine
@@ -17,6 +19,82 @@ class LeaseTests(unittest.TestCase):
     setUp=fixtures.FeatureTests.setUp
     tearDown=fixtures.FeatureTests.tearDown
     add=fixtures.FeatureTests.add
+
+    def test_stop_retries_an_orphaned_poll_claim_and_preserves_other_claims(self):
+        app=self.app
+        release=app.LEASES.release
+
+        class EndCycle(Exception):pass
+
+        def end_cycle(_):
+            raise EndCycle
+
+        def failed_release(owner):
+            with app.db() as connection:
+                row=connection.execute('SELECT kind FROM resource_claims WHERE owner=?',(owner,)).fetchone()
+            if row and row['kind']=='scrape-poll':
+                raise sqlite3.OperationalError('synthetic busy database on release')
+            release(owner)
+
+        with (patch.object(app,'time',SimpleNamespace(time=time.time,sleep=end_cycle)),
+              patch.object(app,'background_sync'),patch.object(app,'auto_scrape_tick'),
+              patch.object(app.REVIEW,'resume'),patch.object(app.REVIEW,'auto_tick'),
+              patch.object(app.LEASES,'release',side_effect=failed_release)):
+            with self.assertRaises(EndCycle):
+                app.amane_watcher()
+        self.assertEqual([row['kind'] for row in app.LEASES.active()],['scrape-poll'])
+        unrelated=app.LEASES.try_acquire('scrape-poll')
+        app.quiesce()
+        with patch.object(app.LEASES,'release',side_effect=sqlite3.OperationalError('still busy')):
+            self.assertTrue(app.stopping_busy())
+            self.assertEqual(len(app.LEASES.active()),2)
+        with app.LocalServer(('127.0.0.1',0),app.Handler) as server:
+            listener=threading.Thread(target=server.serve_forever,daemon=True)
+            listener.start()
+            connection=HTTPConnection('127.0.0.1',server.server_port,timeout=4)
+
+            def stop():
+                connection.request('POST','/api/runtime/stop','{}',
+                                   {'X-Velvet-Token':app.TOKEN,'Content-Type':'application/json'})
+                reply=connection.getresponse()
+                self.assertEqual(reply.status,200)
+                return json.loads(reply.read())
+
+            try:
+                self.assertTrue(stop()['waiting'])
+                with app.db() as db:
+                    self.assertEqual([row[0] for row in db.execute('SELECT owner FROM resource_claims')],[unrelated])
+                release(unrelated)
+                self.assertTrue(stop()['ok'])
+                listener.join(4)
+                self.assertFalse(listener.is_alive())
+            finally:
+                connection.close()
+                server.shutdown()
+                listener.join(5)
+
+    def test_stop_keeps_poll_claim_until_reconciliation_finishes(self):
+        app=self.app
+        entered=threading.Event()
+        finished=threading.Event()
+
+        def reconcile():
+            entered.set()
+            self.assertTrue(finished.wait(3))
+
+        with patch.object(app.JOURNAL,'reconcile_sources',side_effect=reconcile):
+            worker=threading.Thread(target=app.poll_scrapes,kwargs={'reconcile':True})
+            worker.start()
+            try:
+                self.assertTrue(entered.wait(3))
+                app.quiesce()
+                self.assertTrue(app.stopping_busy())
+                self.assertEqual([row['kind'] for row in app.LEASES.active()],['scrape-poll'])
+            finally:
+                finished.set()
+                worker.join(5)
+        self.assertFalse(worker.is_alive())
+        self.assertFalse(app.stopping_busy())
 
     def test_shared_readers_and_exclusive_writer_across_repository_instances(self):
         first=self.app.LEASES;second=ResourceLeases(self.app.db)
