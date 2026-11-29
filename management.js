@@ -167,7 +167,13 @@ function editMediaLibrary(index){
  const item=index<0?{name:'',path:'',automation:'scrape',exclude_patterns:[],min_size:0,settle_seconds:30}:managedLibraries[index];
  openManager(index<0?'添加媒体库':'配置媒体库',`<label>名称<input id="mlName" value="${esc(item.name)}"></label><label>服务端目录<input id="mlPath" value="${esc(item.path)}" ${index>=0?'readonly':''}></label>${index<0?'<button onclick="pickMediaLibrary()">选择目录</button>':''}<label>自动化<select id="mlAutomation">${[['off','关闭'],['monitor','仅扫描'],['scrape','扫描并刮削']].map(([value,label])=>`<option value="${value}" ${item.automation===value?'selected':''}>${label}</option>`).join('')}</select></label><label>排除规则（每行一条相对路径通配符）<textarea id="mlExclude">${esc(item.exclude_patterns.join('\n'))}</textarea></label><p class="muted">例如 sample*、*/sample/*；规则只影响扫描和自动刮削，不删除已存在的索引。</p><div class="fields"><label>最小视频大小（MiB）<input id="mlMinSize" type="number" min="0" step="any" value="${item.min_size/1048576}"></label><label>距最后修改的等待时间（秒）<input id="mlSettle" type="number" min="0" max="86400" value="${item.settle_seconds}"></label></div><p class="muted">等待时间降低正在拷贝的文件被提前处理的概率。自动化关闭不影响手动扫描和刮削。</p>`,`<button onclick="showMediaLibraries()">返回</button><button class="accent" onclick="saveMediaLibrary()">保存</button>`);
 }
-async function pickMediaLibrary(){try{const r=await api('/api/pick-folder',{});if(r.path){$('mlPath').value=r.path;managerDirty=true}}catch(e){if(e.name==='AbortError')return;toast(e.message)}}
+function pickMediaLibrary(){
+ const epoch=managerRouteEpoch;
+ DirectoryPicker.open({title:'选择媒体库目录',select:path=>{
+  if(epoch!==managerRouteEpoch||!$('mlPath'))return;
+  $('mlPath').value=path;managerDirty=true;
+ }});
+}
 async function saveMediaLibrary(){const saveTicket=managerRouteEpoch;try{await api('/api/libraries',{name:$('mlName').value,path:$('mlPath').value,automation:$('mlAutomation').value,exclude_patterns:$('mlExclude').value.split('\n').map(s=>s.trim()).filter(Boolean),min_size:Math.round(Number($('mlMinSize').value)*1048576),settle_seconds:Number($('mlSettle').value)});toast('媒体库配置已保存');if(saveTicket!==managerRouteEpoch)return;await showMediaLibraries()}catch(e){if(e.name==='AbortError')return;toast(e.message)}}
 async function scanMediaLibrary(index){try{const r=await api('/api/library-scan',{path:managedLibraries[index].path});toast(r.busy?'已有扫描进行中':'已开始扫描此媒体库')}catch(e){if(e.name==='AbortError')return;toast(e.message)}}
 async function removeMediaLibrary(index){try{await api('/api/remove-folder',{path:managedLibraries[index].path});toast('已移除媒体库，原文件保留');await refresh(true);await showMediaLibraries()}catch(e){if(e.name==='AbortError')return;toast(e.message)}}

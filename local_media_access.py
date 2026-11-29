@@ -35,6 +35,40 @@ def local_directory(raw, roots):
     return directory
 
 
+def server_media_location(raw, root):
+    """Check the configured mount boundary without accepting links into or out of it."""
+    if not isinstance(raw, (str, Path)) or not str(raw).strip():
+        raise ValueError('请选择挂载在服务端的媒体目录')
+    path = Path(raw)
+    if not path.is_absolute() or '..' in path.parts or not path.is_relative_to(root):
+        raise ValueError('路径不在服务端媒体挂载内')
+    try:
+        resolved = no_links(path)
+    except PermissionError:
+        raise
+    except (OSError, RuntimeError, ValueError) as error:
+        raise ValueError('媒体路径无法访问或包含链接') from error
+    if not resolved.is_relative_to(root):
+        raise ValueError('路径不在服务端媒体挂载内')
+    return resolved
+
+
+def server_media_status(root):
+    try:
+        path = server_media_location(root, root)
+        with os.scandir(path) as entries:
+            next(entries, None)
+    except (FileNotFoundError, NotADirectoryError):
+        state = 'unavailable'
+    except PermissionError:
+        state = 'permission_denied'
+    except (OSError, ValueError):
+        state = 'unavailable'
+    else:
+        state = 'ready'
+    return {'root':str(root),'state':state,'physical_writes':False}
+
+
 def directory_page(raw, roots, offset=0):
     if not raw:
         return {'path':'','parent':None,'items':[{'name':str(root),'path':str(root)} for root in roots],'next':None}

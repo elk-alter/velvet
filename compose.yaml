@@ -2,15 +2,45 @@ services:
   velvet:
     build: .
     ports:
-      - "8765:8765"
+      - "${VELVET_PUBLISH_IP:-127.0.0.1}:${VELVET_HOST_PORT:-8765}:8765"
+    user: "${VELVET_UID:-1000}:${VELVET_GID:-1000}"
     environment:
       VELVET_SERVER: "1"
-      VELVET_DATA: /data
+      VELVET_DATA: /var/lib/velvet/runtime
       VELVET_USER: ${VELVET_USER:-admin}
       VELVET_PASSWORD: ${VELVET_PASSWORD:?请在 .env 中设置至少12位密码}
     volumes:
-      - ./data:/data
-      - ${MEDIA_PATH:?请设置NAS媒体目录}:/media:ro
+      - type: bind
+        source: ${DATA_PATH:-./velvet-instance}
+        target: /var/lib/velvet
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${MEDIA_PATH:?请设置NAS媒体目录}
+        target: /media
+        read_only: true
+        bind:
+          create_host_path: false
+    read_only: true
+    tmpfs:
+      - /tmp
+    stop_grace_period: 3m
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import base64, json, os, urllib.request;
+          secret = (os.environ.get('VELVET_USER', 'admin') + ':' + os.environ['VELVET_PASSWORD']).encode();
+          request = urllib.request.Request('http://127.0.0.1:8765/api/health',
+          headers={'Authorization': 'Basic ' + base64.b64encode(secret).decode()});
+          health = json.load(urllib.request.urlopen(request, timeout=3));
+          raise SystemExit(0 if health.get('ok') and not health.get('draining') else 1)
+      timeout: 5s
+      interval: 30s
+      start_period: 30s
+      retries: 3
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true

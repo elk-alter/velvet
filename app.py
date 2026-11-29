@@ -7,7 +7,8 @@ from urllib.request import Request,urlopen
 from urllib.parse import urlparse,quote,parse_qs
 from http.server import ThreadingHTTPServer,BaseHTTPRequestHandler
 from media_naming import fallback_title, generic_name
-from local_media_access import directory_roots,directory_page,local_directory,playback_info,subtitle_files,read_subtitle
+from local_media_access import (directory_roots,directory_page,local_directory,playback_info,subtitle_files,read_subtitle,
+                                server_media_location,server_media_status)
 from runtime_config import load_runtime, diagnostics
 RUNTIME=load_runtime(sys.argv[1:] if __name__=='__main__' else ())
 ROOT=Path(__file__).resolve().parent
@@ -30,7 +31,17 @@ UI_ASSETS={
  '/browse.css':('browse.css','text/css'),
  '/file_review.js':('file_review.js','text/javascript'),
 }
-DATA=Path(os.environ.get('VELVET_DATA',str(ROOT/'data'))).resolve();DATA.mkdir(parents=True,exist_ok=True)
+NAS=os.environ.get('VELVET_SERVER','0')=='1'
+USER=os.environ.get('VELVET_USER','admin'); PASSWORD=os.environ.get('VELVET_PASSWORD','')
+DATA=Path(os.environ.get('VELVET_DATA',str(ROOT/'data'))).resolve()
+MEDIA_ROOT=Path(os.environ.get('VELVET_MEDIA_ROOT','/media'))
+if NAS and __name__=='__main__':
+ if not USER.strip() or ':' in USER or len(PASSWORD)<12:raise SystemExit('NAS 模式需要有效用户名和至少 12 位 VELVET_PASSWORD')
+ if not MEDIA_ROOT.is_absolute() or MEDIA_ROOT==MEDIA_ROOT.parent:raise SystemExit('媒体挂载必须是独立的绝对目录')
+ try:MEDIA_ROOT=server_media_location(MEDIA_ROOT,MEDIA_ROOT)
+ except ValueError as error:raise SystemExit(str(error)) from None
+ if MEDIA_ROOT.is_relative_to(DATA) or DATA.is_relative_to(MEDIA_ROOT):raise SystemExit('媒体挂载与运行数据必须使用独立目录')
+DATA.mkdir(parents=True,exist_ok=True)
 if __name__=='__main__':
  from data_guard import DataGuard
  import atexit
@@ -44,9 +55,7 @@ POST_LEASE=threading.Lock();ACTIVE_POSTS=0
 SCAN_CANCEL=threading.Event();SYNC_CANCEL=threading.Event();DUP_CANCEL=threading.Event();RESTORING=threading.Event()
 DB=DATA/'library.db'; LOCK=threading.Lock(); TOKEN=secrets.token_urlsafe(32)
 STATUS={'running':False,'message':'准备就绪','processed':0,'errors':0}
-NAS=os.environ.get('VELVET_SERVER','0')=='1'
 BIND=RUNTIME.bind
-USER=os.environ.get('VELVET_USER','admin'); PASSWORD=os.environ.get('VELVET_PASSWORD','')
 DEFAULT={'interval':300,'online':False,'provider':'','api_key':'','amane_url':'http://127.0.0.1:18000','amane_token':'','tag_aliases':{},'auto_scrape':True,'scrape_engine':'external','scrape_proxy':'','scrape_sources':['javbus','jav321','fc2','fc2club','fc2ppvdb','freejavbt','airav','xcity'],'scrape_field_priority':{}}
 class Connection(sqlite3.Connection):
  def __enter__(self):
@@ -181,6 +190,7 @@ with db() as c:c.execute("UPDATE videos SET locked_fields=?,manual=0 WHERE manua
 WORK_STATUS={'sync':{'running':False,'phase':'idle'},'images':{'running':False,'failed':0},'scan':STATUS}
 
 def read_nfo(nfo):
+ if NAS:nfo=server_media_location(nfo,MEDIA_ROOT)
  if not nfo.is_file():return None
  if nfo.is_symlink() or getattr(nfo.lstat(),'st_file_attributes',0)&1024:raise ValueError('NFO链接需要人工核对')
  if nfo.stat().st_size>2_000_000:raise ValueError('NFO 过大')
@@ -298,6 +308,10 @@ def scan(force=False,folder_path=None,automatic=False):
     folder=policy['path']
     if folder_path and folder!=folder_path:continue
     if automatic and policy['automation']=='off':continue
+    try:
+     if NAS:server_media_location(folder,MEDIA_ROOT)
+    except ValueError:
+     LIBRARIES.finish(folder,'需恢复原媒体挂载，保留现有记录');continue
     if not Path(folder).is_dir():LIBRARIES.finish(folder,'目录离线或不可访问，保留现有记录');continue
     seen=set()
     walk_errors=[]
@@ -309,6 +323,7 @@ def scan(force=False,folder_path=None,automatic=False):
       if p.suffix.lower() not in {'.mp4','.mkv','.avi','.mov','.webm','.wmv','.m4v','.ts','.flv','.mpeg','.mpg'}:continue
       seen.add(str(canonical(p,short_prefixes)))
       try:
+       if NAS:server_media_location(p,MEDIA_ROOT)
        stat=p.stat()
        if LIBRARIES.owner(p,policies)!=folder:continue
        if not LIBRARIES.included(p,policy,stat.st_size) or time.time()-stat.st_mtime<policy['settle_seconds']:continue
@@ -911,7 +926,9 @@ class Handler(BaseHTTPRequestHandler):
  def send(self,data,kind='application/json',status=200):
   if not isinstance(data,bytes):data=json.dumps(data,ensure_ascii=False).encode()
   try:
-   self.send_response(status);self.send_header('Content-Type',kind);self.send_header('Content-Length',str(len(data)));self.send_header('X-Content-Type-Options','nosniff');self.end_headers();self.wfile.write(data)
+   self.send_response(status);self.send_header('Content-Type',kind);self.send_header('Content-Length',str(len(data)));self.send_header('X-Content-Type-Options','nosniff')
+   if NAS:self.send_header('Cache-Control','private, no-store')
+   self.end_headers();self.wfile.write(data)
   except (BrokenPipeError,ConnectionResetError,ConnectionAbortedError):self.close_connection=True
  def video(self,vid):
   with db() as c:r=c.execute('SELECT * FROM videos WHERE id=?',(int(vid),)).fetchone()
@@ -919,8 +936,8 @@ class Handler(BaseHTTPRequestHandler):
   return dict(r)
  def authorize(self):
   if not NAS:return True
-  expected='Basic '+base64.b64encode((USER+':'+PASSWORD).encode()).decode()
-  if hmac.compare_digest(self.headers.get('Authorization',''),expected):return True
+  expected=b'Basic '+base64.b64encode((USER+':'+PASSWORD).encode())
+  if hmac.compare_digest(self.headers.get('Authorization','').encode('latin-1'),expected):return True
   self.send_response(401);self.send_header('WWW-Authenticate','Basic realm="Velvet", charset="UTF-8"');self.send_header('Content-Length','0');self.end_headers();return False
  def do_GET(self):
   if not self.authorize():return
@@ -1014,9 +1031,15 @@ class Handler(BaseHTTPRequestHandler):
     if path=='/api/storage/video':return self.send(STORAGE_FILES.locations(value('id'),value('offset',0),value('limit',20)))
     return self.send(STORAGE_FILES.locate(value('id'),value('location')))
    if path=='/api/storage':return self.send({'devices':INVENTORY.devices()})
+   if path=='/api/server-media':
+    if not NAS:return self.send({},status=404)
+    return self.send(server_media_status(MEDIA_ROOT))
    if path=='/api/storage/directories':
     query=parse_qs(urlparse(self.path).query)
-    return self.send(directory_page(query.get('path',[''])[0],directory_roots(NAS),query.get('offset',['0'])[0]))
+    chosen=query.get('path',[''])[0]
+    result=directory_page(chosen,[MEDIA_ROOT] if NAS else directory_roots(False),query.get('offset',['0'])[0])
+    if NAS and not chosen:result['server_media']=server_media_status(MEDIA_ROOT)
+    return self.send(result)
    if path=='/api/storage/device':return self.send({'device':INVENTORY.devices(parse_qs(urlparse(self.path).query).get('id',[''])[0])[0]})
    if path=='/api/storage/query':return self.send(INVENTORY_QUERY.query({key:values[0] for key,values in parse_qs(urlparse(self.path).query).items()}))
    if path=='/api/storage/files':
@@ -1069,6 +1092,9 @@ class Handler(BaseHTTPRequestHandler):
     query=parse_qs(urlparse(self.path).query);ident=int(query.get('id',['0'])[0])
     row=self.video(ident)
     if not LIBRARIES.filter_rows([row]):return self.send({},status=404)
+    if NAS:
+     try:server_media_location(row['path'],MEDIA_ROOT)
+     except ValueError:return self.send({'state':'offline','tracks':[],'external':False} if path=='/api/playback-info' else {},status=200 if path=='/api/playback-info' else 404)
     with LEASES.hold('playback',resources=video_resources(db,[ident])):
      if path=='/api/playback-info':return self.send(playback_info(row['path'])|{'external':not NAS})
      kind=query.get('track',[''])[0]
@@ -1076,8 +1102,14 @@ class Handler(BaseHTTPRequestHandler):
      if not track:return self.send({},status=404)
      return self.send(read_subtitle(track,kind),'text/vtt; charset=utf-8')
    if path.startswith('/media/'):
-    with LEASES.hold('playback',resources=video_resources(db,[path.split('/')[-1]])):
-     row=self.video(path.split('/')[-1]);p=Path(row['path']);size=p.stat().st_size
+    ident=path.rsplit('/',1)[-1]
+    with LEASES.hold('playback',resources=video_resources(db,[ident])):
+     row=self.video(ident);p=Path(row['path'])
+     if NAS:
+      try:p=server_media_location(p,MEDIA_ROOT)
+      except ValueError:return self.send({},status=404)
+      if not p.is_file() or not LIBRARIES.filter_rows([row]):return self.send({},status=404)
+     size=p.stat().st_size
      start,end=0,size-1;header=self.headers.get('Range')
      if header:
       m=re.fullmatch(r'bytes=(\d*)-(\d*)',header)
@@ -1087,6 +1119,7 @@ class Handler(BaseHTTPRequestHandler):
       if start>end or start>=size:
        self.send_response(416);self.send_header('Content-Range',f'bytes */{size}');self.end_headers();return
      self.send_response(206 if header else 200);self.send_header('Content-Type',mimetypes.guess_type(p.name)[0] or 'application/octet-stream');self.send_header('Accept-Ranges','bytes');self.send_header('Content-Length',str(end-start+1))
+     if NAS:self.send_header('Cache-Control','private, no-store')
      if header:self.send_header('Content-Range',f'bytes {start}-{end}/{size}')
      self.end_headers()
      with p.open('rb') as f:
@@ -1140,17 +1173,22 @@ class Handler(BaseHTTPRequestHandler):
    if path!='/api/organization/selection-review':DB_REVISION+=1
    if RESTORING.is_set():raise ValueError('恢复中，请稍后操作')
    if path=='/api/runtime/resume':
-    SHUTTING_DOWN.clear();ORGANIZATION.start();REVIEW.cancel.clear();REVIEW.resume()
+    SHUTTING_DOWN.clear()
+    if not NAS:ORGANIZATION.start()
+    REVIEW.cancel.clear();REVIEW.resume()
     for engine in BUILTIN_ENGINES.values():engine.paused.clear();engine.start()
     return self.send({'ok':True})
    if path=='/api/runtime/stop':
-    SHUTTING_DOWN.set();ORGANIZATION.stop();SCAN_CANCEL.set();SYNC_CANCEL.set();DUP_CANCEL.set();REVIEW.cancel.set()
-    for engine in BUILTIN_ENGINES.values():engine.paused.set()
-    busy=ACTIVE_POSTS>1 or bool(ORGANIZATION.thread and ORGANIZATION.thread.is_alive()) or any(row['kind']!='organize-reconcile' for row in LEASES.active()) or RESTORING.is_set() or POLL_LOCK.locked() or ARTWORK.lock.locked() or LOCK.locked() or AMANE_LOCK.locked() or DUP_LOCK.locked() or SUBMIT_LOCK.locked() or REVIEW.lock.locked() or PEOPLE.state.get('running') or any(engine.worker_lock.locked() for engine in BUILTIN_ENGINES.values())
-    if busy:return self.send({'ok':False,'waiting':True})
+    quiesce()
+    if stopping_busy(own_posts=1):return self.send({'ok':False,'waiting':True})
     self.send({'ok':True,'waiting':False});threading.Thread(target=self.server.shutdown,daemon=True).start();return
    if SHUTTING_DOWN.is_set() and path!='/api/task-cancel':raise ValueError('服务正在安全停止，请稍后操作')
    if path.startswith('/api/storage/') and RESTORING.is_set():raise ValueError('恢复中，请稍后操作')
+   if NAS:
+    if path.startswith('/api/organization/') and path not in ('/api/organization/selection-review','/api/organization/prefer'):
+     return self.send({'error':'服务端媒体以只读方式管理，请在写入源文件的本机实例执行整理。'},status=409)
+    if path in ('/api/libraries','/api/folder','/api/storage/register','/api/storage/remap-preview','/api/storage/remap'):
+     a['path']=str(local_directory(a.get('path',''),[MEDIA_ROOT]))
    if path.startswith('/api/catalog-tags/'):
     action=path.rsplit('/',1)[-1]
     if action not in ('preview','apply','undo-preview','undo'):raise ValueError('未知标签操作')
@@ -1206,7 +1244,7 @@ class Handler(BaseHTTPRequestHandler):
     return self.send({'ok':True})
    elif path=='/api/library/selection':return self.send(BROWSE.selection(a.get('snapshot',''),a.get('keys'),a.get('offset',0),a.get('limit',100)))
    elif path=='/api/storage/register-preview':
-    directory=local_directory(a.get('path',''),directory_roots(NAS))
+    directory=local_directory(a.get('path',''),[MEDIA_ROOT] if NAS else directory_roots(False))
     return self.send(INVENTORY.registration_preview(str(directory)))
    elif path=='/api/storage/register':return self.send({'ok':True,'id':INVENTORY.register(a.get('path'),a.get('alias'),a.get('new_location',False))})
    elif path=='/api/storage/annotate':
@@ -1216,7 +1254,8 @@ class Handler(BaseHTTPRequestHandler):
     if a.get('confirmed') is not True or not isinstance(a.get('digest'),str) or not a['digest']:raise ValueError('请先审阅并确认重连范围')
     return self.send({'ok':True,'device':INVENTORY.remap(a.get('id'),a.get('path'),a.get('identity'),a['digest'],a.get('manual_confirmed',False))})
    elif path=='/api/storage/scan':
-    INVENTORY.device(a.get('id'))
+    device=INVENTORY.device(a.get('id'))
+    if NAS:server_media_location(device['root'],MEDIA_ROOT)
     if type(a.get('hashing',False)) is not bool:raise ValueError('哈希开关无效')
     if not LOCK.acquire(False):raise ValueError('扫描资源占用，请等待当前扫描结束')
     try:
@@ -1623,8 +1662,24 @@ def run_inventory_leased(task_key,device_id,hashing):
   JOURNAL.observe('inventory',task_key,result['state'],{'processed':result['processed'],'failed':result['failed'],'bytes_processed':result['bytes_processed']})
  except Exception as error:JOURNAL.observe('inventory',task_key,'failed',{'reason':type(error).__name__})
 
+def quiesce():
+ SHUTTING_DOWN.set();ORGANIZATION.stop();SCAN_CANCEL.set();SYNC_CANCEL.set();DUP_CANCEL.set();REVIEW.cancel.set()
+ for engine in BUILTIN_ENGINES.values():engine.paused.set()
+
+def stopping_busy(own_posts=0):
+ return (ACTIVE_POSTS>own_posts or bool(ORGANIZATION.thread and ORGANIZATION.thread.is_alive())
+         or any(row['kind']!='organize-reconcile' for row in LEASES.active())
+         or RESTORING.is_set() or any(lock.locked() for lock in
+          (POLL_LOCK,ARTWORK.lock,LOCK,AMANE_LOCK,DUP_LOCK,SUBMIT_LOCK,REVIEW.lock))
+         or PEOPLE.state.get('running') or any(engine.worker_lock.locked() for engine in BUILTIN_ENGINES.values()))
+
+def stop_on_signal(server):
+ quiesce()
+ while stopping_busy():time.sleep(.25)
+ server.shutdown()
+
 class LocalServer(ThreadingHTTPServer):
- allow_reuse_address=False
+ allow_reuse_address=os.name!='nt'
  # Keep the browser's parallel asset requests queued while the service starts.
  request_queue_size=32
  def server_bind(self):
@@ -1632,7 +1687,6 @@ class LocalServer(ThreadingHTTPServer):
   super().server_bind()
 
 if __name__=='__main__':
- if NAS and len(PASSWORD)<12:raise SystemExit('NAS 模式必须设置至少 12 位 VELVET_PASSWORD')
  try:server=LocalServer((BIND,RUNTIME.port),Handler)
  except OSError as error:raise SystemExit('服务端口不可用，请检查已有实例或使用 --port；系统错误码 '+str(error.errno)) from None
  ORGANIZATION.locations.migrate();ORGANIZATION.jobs.recover()
@@ -1641,11 +1695,18 @@ if __name__=='__main__':
  JOURNAL.recover()
  JOURNAL.reconcile_sources(uncertain_remote=True)
  REVIEW.resume()
- ORGANIZATION.start()
+ if not NAS:ORGANIZATION.start()
  threading.Thread(target=watcher,daemon=True).start()
  threading.Thread(target=amane_watcher,daemon=True).start()
  (DATA/'runtime-instance.json').write_text(json.dumps({'url':RUNTIME.local_url,'token':TOKEN,'pid':os.getpid()}),'utf-8')
  print('Velvet: '+RUNTIME.local_url+'  Ctrl+C 退出',flush=True)
+ if os.name!='nt':
+  import signal
+  pending_stop=threading.Event()
+  def stop_signal(signum,frame):
+   if not pending_stop.is_set():
+    pending_stop.set();threading.Thread(target=stop_on_signal,args=(server,),daemon=True).start()
+  signal.signal(signal.SIGTERM,stop_signal)
  if not NAS and not RUNTIME.no_browser:webbrowser.open(RUNTIME.local_url)
  try:server.serve_forever()
  except KeyboardInterrupt:pass

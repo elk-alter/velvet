@@ -1,4 +1,13 @@
-data
-__pycache__
-.env
-tools
+*
+!*.py
+!*.js
+!*.css
+!index.html
+!sources.json
+!requirements*.txt
+!VERSION
+!LICENSE
+!NOTICE
+!scrapers
+!scrapers/**
+**/__pycache__

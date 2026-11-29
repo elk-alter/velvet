@@ -1,21 +1,28 @@
-# 部署：本地优先，NAS 实验性
+# 部署
 
 主要使用路径是 Windows + Python + 本地浏览器。macOS/Linux 的原生目录选择与播放器分支未完成全面实机验证。
 
-## Docker / NAS
+## Docker 与 NAS
 
-要求目标设备支持 Docker Compose；仓库不提供已发布容器镜像。
+要求目标设备支持 Docker Compose v2。使用源码中附带的 Dockerfile 在设备上构建。建议先准备一个只有合成媒体的独立共享目录和空数据目录。
 
 1. 复制 `.env.example` 为 `.env`。
-2. 填写至少 12 位的 `VELVET_PASSWORD` 与 NAS 上实际 `MEDIA_PATH`。
-3. 执行 `docker compose up -d --build`。
-4. 访问 `http://NAS局域网IP:8765`，在网页中导入容器路径 `/media`。
+2. 填写至少 12 位的 `VELVET_PASSWORD`、媒体共享目录 `MEDIA_PATH` 和应用数据目录 `DATA_PATH`。预先创建这些目录。容器默认使用 UID/GID `1000:1000`，可用 `VELVET_UID` 和 `VELVET_GID` 设为 NAS 专用账号。向该账号授予数据目录读写权限，以及媒体目录读取和遍历权限。
+3. 执行 `docker compose up -d --build`，用 `docker compose ps` 确认状态为 healthy。启动失败时用 `docker compose logs --tail 50 velvet` 检查目录、权限与端口。
+4. 默认从宿主机访问 `http://127.0.0.1:8765`。局域网访问在 `.env` 中把 `VELVET_PUBLISH_IP` 设为 NAS 的指定局域网地址，再执行 `docker compose up -d`。客户端打开该地址，使用 `VELVET_USER` 和密码登录。
+5. 从片库点「导入」，浏览容器目录 `/media` 或其中的子目录。NAS 的物理路径只在 `.env` 使用。移动宿主机目录时保持容器挂载目标 `/media`，已有索引可以继续读取。
 
-媒体以只读方式挂载，应用资料保存在 `./data`。NAS 模式不调用服务器的桌面播放器。浏览器不能解码时需通过共享目录使用电脑播放器；没有实时转码。
+媒体和容器系统目录保持只读。数据与备份位于 `DATA_PATH/runtime`，进程锁位于同一个宿主机挂载的上层目录。实际改名、移动、复制与撤销由 Windows 本机的硬盘整理工作区执行。NAS 播放受浏览器解码能力影响，遇到不兼容格式时从设备的共享目录使用本地播放器。服务端目录选择器以及经过认证的 `GET /api/server-media` 可以查看挂载状态。
 
-此配置尚未验证具体 NAS 品牌、ARM64/AMD64、设备权限和硬件加速。HTTP Basic 不提供传输加密，只适合可信局域网试验；跨网络访问应使用 VPN 或正确配置的 HTTPS 反向代理，不要把实验服务直接暴露公网。
+HTTP Basic 在明文 HTTP 上不加密。局域网以外通过 VPN 或 HTTPS 反向代理访问，并用防火墙限制直连。品牌、架构和设备覆盖以 [交付台账](DELIVERY-STATUS.md) 的实测记录为准。
 
 ## 备份与升级
+
+### 同一 NAS 实例升级与回滚
+
+用「设置 → 备份与恢复」生成应用备份。执行 `docker compose stop` 等待进程退出，再把整个 `DATA_PATH` 离线复制到独立目录。保存旧版源码及挂载配置。新版用这份数据的副本启动，核对版本、媒体路径、标记、偏好、进度和缓存。回滚时停止新版，使用旧版程序和升级前数据目录，保持同样的 `/media` 映射。数据库恢复依照原有任务对账流程。
+
+从 alpha.13 及以前的 Compose 配置升级时，旧版把宿主的应用数据目录直接挂到 `/data`。先安全停止旧实例，将这个数据目录整体复制到新版的 `DATA_PATH/runtime`，使数据库位于 `DATA_PATH/runtime/library.db`。保留旧目录以便回滚。
 
 升级前停止后台任务并做备份。保存 `data/`，其中可能含私人资料和凭证，不进入源码仓库。保留旧程序和备份作为回滚依据。媒体路径映射、跨系统迁移和备份恢复需在测试目录先演练。
 

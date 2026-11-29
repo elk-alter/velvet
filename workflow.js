@@ -66,7 +66,10 @@ const DirectoryPicker=(()=>{
     (result.next===null?'':`<button type="button" onclick="DirectoryPicker.more(${result.next})">下一页目录</button>`)+
     (offset?` <button type="button" onclick="DirectoryPicker.more(${Math.max(0,offset-100)})">上一页目录</button>`:'');
    $('directoryPath').value=result.path;resetConfirm();controls(false);
-   status(result.items.length?'':result.path?'此位置没有子目录。':'当前没有在线位置。');
+   const mount=result.server_media;
+   status(mount?.state==='permission_denied'?'媒体挂载无读取权限，请核对容器运行账户。':
+    mount?.state==='unavailable'?'媒体目录不可用，请检查 NAS 挂载。':
+    result.items.length?'':result.path?'此位置没有子目录。':'当前没有在线位置。');
   }catch(error){if(key===serial&&error.name!=='AbortError'){status(error.message);controls(false)}}
  }
  function more(offset){if(page)browse(page.path,offset)}
@@ -179,7 +182,11 @@ const FilmPlayback=(()=>{
  function status(state){
   const label=$('playbackFeedback'),actions=$('playbackRecovery');
   if(!label||!actions)return;
-  label.textContent=messages[state]||(state==='loading'?'正在准备播放…':'');
+  const serverHint=library.server_mode&&{
+   unreadable:'暂时无法读取视频。请检查 NAS 的媒体目录挂载和读取权限。',
+   unsupported:'浏览器无法播放此格式。可从 NAS 共享目录用设备上的播放器打开原文件。'
+  }[state];
+  label.textContent=serverHint||messages[state]||(state==='loading'?'正在准备播放…':'');
   const id=active?.id;
   actions.innerHTML=state==='offline'&&id?`<button onclick="DiskFileView.fromVideo(${id})">查看物理位置</button>`:
    state==='unsupported'||state==='unreadable'?library.server_mode?'':'<button onclick="FilmPlayback.external()">使用系统播放器</button>':'';
