@@ -64,6 +64,14 @@ jobs:
         run: |
           python scripts/check_lan_browser.py 2>&1 | Tee-Object -FilePath browser.log
           exit $LASTEXITCODE
+      - name: Build and exercise the Windows installation archive
+        if: runner.os == 'Windows'
+        run: |
+          python scripts/release.py --output dist
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $package = (Get-ChildItem -LiteralPath dist -Filter '*-windows.zip').FullName
+          python scripts/check_windows_install.py --archive $package 2>&1 | Tee-Object -FilePath installer.log
+          exit $LASTEXITCODE
       - name: Upload verification logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -73,4 +81,5 @@ jobs:
             suite.log
             browser.log
             upgrade.log
+            installer.log
           if-no-files-found: ignore

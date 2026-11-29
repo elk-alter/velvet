@@ -2,6 +2,14 @@
 
 主要使用路径是 Windows + Python + 本地浏览器。macOS/Linux 的原生目录选择与播放器分支未完成全面实机验证。
 
+## Windows 安装与升级
+
+Beta.1 Windows 候选提供 `velvet-*-windows.zip`。安装前准备 Windows 上的 Python 3.10 或更新版本。FFmpeg 和 ffprobe 用于媒体探测与截图，可在安装后补齐。解压整个安装包，双击 `Install-Velvet.cmd`，选择资料目录和本机端口。安装在当前 Windows 用户目录中建立独立 Python 环境并安装应用依赖，需要能访问 Python 包源。离线环境可从已准备的 wheel 目录通过 `--wheelhouse` 安装。
+
+安装完成后，通过 `%LOCALAPPDATA%\Velvet\Velvet.cmd` 打开片库。也可以传入 `status`、`start`、`stop` 或 `restart` 管理服务。程序与资料分别保存。本机服务仍默认监听回环，局域网通过「设置 → 局域网访问」启用独立的 HTTPS 入口。 [局域网流程](LAN-ACCESS-REQUIREMENTS.md)
+
+已有片库升级时请选择包含 `library.db` 的资料目录。旧源码安装还可填写旧程序目录。安装器在依赖准备完成后安全停止旧实例，复制资料并在新副本上迁移。健康检查及首页通过后切换日常入口。升级前资料和旧程序保留，可运行 `Velvet.cmd rollback` 确认切回；升级期间的资料副本仍在磁盘上。新增物理整理操作后，需要先完成文件日志对账再回滚。回滚不会移动或删除视频。
+
 ## Docker 与 NAS
 
 要求目标设备支持 Docker Compose v2。使用源码中附带的 Dockerfile 在设备上构建。建议先准备一个只有合成媒体的独立共享目录和空数据目录。

@@ -1,6 +1,6 @@
 # 发布流程
 
-适用：0.1.0-alpha.2 起。源码发布不等于 Windows 安装包或容器镜像发布。
+适用：0.1.0-alpha.2 起。Beta.1 候选开始构建并验收 Windows 安装包。容器镜像另行发布和验证。
 
 ## 发布候选门槛
 
@@ -28,7 +28,7 @@ gh release create v0.1.0-alpha.2 dist/velvet-0.1.0-alpha.2-source.zip dist/SHA25
 
 源码包来自已提交的 `git archive HEAD`，只包含版本化文件。核对发布标签指向测试过的提交；发布时建议附 `--target` 指定该提交。SHA256SUMS.txt 是完整性校验，不是数字签名。GitHub 自动源码归档可能与附件 ZIP 字节不同，校验和只针对附件。
 
-源码 ZIP 不含 Python、FFmpeg、依赖环境、原视频、私人图片、数据库和 Token。不能保证仅靠模式检查发现所有秘密，仍须审查新增文件和二进制附件。CI 示例尚未激活。
+Windows ZIP 使用同一提交的归档内容，附 `Install-Velvet.cmd`。将 `*-windows.zip` 和校验和纳入 beta.1 附件。Windows CI 解压安装包，在临时目录验证安装、旧资料迁移、服务启停及回滚。源码和 Windows ZIP 均依赖系统提供 Python 与可选 FFmpeg，安装依赖通过 Python 包源或预备的 wheel 目录取得。公开附件在上传前仍须检查运行数据、私人图片、本机路径和凭据。 [Windows 安装](DEPLOYMENT.md#windows-安装与升级)
 
 ## 升级及回滚
 

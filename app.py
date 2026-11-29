@@ -1932,7 +1932,7 @@ if __name__=='__main__':
  threading.Thread(target=watcher,daemon=True).start()
  threading.Thread(target=scheduled_backups,daemon=True).start()
  threading.Thread(target=amane_watcher,daemon=True).start()
- (DATA/'runtime-instance.json').write_text(json.dumps({'url':RUNTIME.local_url,'token':TOKEN,'pid':os.getpid()}),'utf-8')
+ (DATA/'runtime-instance.json').write_text(json.dumps({'url':RUNTIME.local_url,'token':TOKEN,'pid':os.getpid(),'startup_id':os.environ.get('VELVET_STARTUP_ID','')}),'utf-8')
  print('Velvet: '+RUNTIME.local_url+'  Ctrl+C 退出',flush=True)
  if not NAS:threading.Thread(target=LAN.restore,args=(Handler,server),daemon=True).start()
  if os.name!='nt':

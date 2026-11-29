@@ -93,14 +93,26 @@ def build(output):
     archive = output / f'{name}-source.zip'
     subprocess.run(['git', 'archive', '--format=zip', f'--prefix={name}/',
                     f'--output={archive}', 'HEAD'], cwd=ROOT, check=True)
+    windows = output / f'{name}-windows.zip'
     with zipfile.ZipFile(archive) as package:
         if package.testzip() is not None:
             raise ValueError('Corrupt source archive')
         if package.read(f'{name}/VERSION').decode('utf-8-sig').strip() != version:
             raise ValueError('Archive version mismatch')
-    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-    (output / 'SHA256SUMS.txt').write_text(f'{digest}  {archive.name}\n', encoding='utf-8')
-    print(f'Built {archive.name}; commit {git("rev-parse", "HEAD").decode().strip()}')
+        installer = f'{name}/windows/Install-Velvet.cmd'
+        if installer not in package.namelist():
+            raise ValueError('Windows setup missing from source archive')
+        with zipfile.ZipFile(windows, 'w', compression=zipfile.ZIP_DEFLATED) as delivery:
+            delivery.writestr('Install-Velvet.cmd', package.read(installer))
+            for item in package.infolist():
+                if not item.is_dir():
+                    delivery.writestr('payload/' + item.filename.removeprefix(name + '/'), package.read(item))
+    with zipfile.ZipFile(windows) as delivery:
+        if delivery.testzip() is not None:
+            raise ValueError('Corrupt Windows delivery archive')
+    checksums = [f'{hashlib.sha256(file.read_bytes()).hexdigest()}  {file.name}\n' for file in (archive, windows)]
+    (output / 'SHA256SUMS.txt').write_text(''.join(checksums), encoding='utf-8')
+    print(f'Built {archive.name} and {windows.name}; commit {git("rev-parse", "HEAD").decode().strip()}')
 
 
 if __name__ == '__main__':

@@ -3,13 +3,14 @@ import argparse
 import hashlib
 import json
 import os
+import secrets
 import subprocess
 import sys
 import time
 from pathlib import Path
 from urllib.error import URLError
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 ROOT = Path(__file__).resolve().parent
 STOP_REASON = {
@@ -23,16 +24,24 @@ STOP_REASON = {
 }
 
 
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+LOCAL_HTTP = build_opener(ProxyHandler({}), NoRedirect())
+
+
 def request(url, token=None):
     headers = {'X-Velvet-Token': token} if token else {}
-    with urlopen(Request(url, data=b'{}' if token else None, headers=headers), timeout=3) as response:
+    with LOCAL_HTTP.open(Request(url, data=b'{}' if token else None, headers=headers), timeout=3) as response:
         return json.load(response)
 
 
 def local_instance(data):
     record = json.loads((data/'runtime-instance.json').read_text('utf-8'))
     parsed = urlsplit(record['url'])
-    if parsed.scheme != 'http' or parsed.hostname not in ('127.0.0.1', 'localhost', '::1') or parsed.username or parsed.password:
+    if parsed.scheme != 'http' or parsed.hostname not in ('127.0.0.1', 'localhost', '::1') or parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment:
         raise ValueError('Refusing a nonlocal control address')
     health = request(record['url']+'/api/health')
     if health.get('application') != 'velvet' or health.get('instance_id') != hashlib.sha256(record['token'].encode()).hexdigest():
@@ -97,7 +106,8 @@ def start(data, port, timeout):
         print('Velvet is already healthy at '+url)
         return
     data.mkdir(parents=True, exist_ok=True)
-    env = dict(os.environ, VELVET_DATA=str(data), VELVET_PORT=str(port))
+    startup_id = secrets.token_hex(16)
+    env = dict(os.environ, VELVET_DATA=str(data), VELVET_PORT=str(port), VELVET_STARTUP_ID=startup_id)
     flags = getattr(subprocess, 'DETACHED_PROCESS', 0) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
     with (data/'service.stdout.log').open('ab') as out, (data/'service.stderr.log').open('ab') as err:
         process = subprocess.Popen([sys.executable, str(ROOT/'app.py'), '--no-browser', '--port', str(port)], cwd=ROOT, env=env,
@@ -105,14 +115,15 @@ def start(data, port, timeout):
                                    start_new_session=os.name != 'nt', close_fds=True)
     deadline = time.monotonic()+timeout
     while time.monotonic() < deadline:
-        if process.poll() is not None:
-            raise ValueError('Startup failed; see service.stderr.log in the selected data directory')
         try:
             record = local_instance(data)
-            if record['pid'] == process.pid:
+            # Windows virtual environments can launch the real Python as a child of the redirector.
+            if record['pid'] == process.pid or record.get('startup_id') == startup_id:
                 print('Velvet healthy at '+url)
                 return
         except (OSError, ValueError, KeyError):pass
+        if process.poll() is not None:
+            raise ValueError('Startup failed; see service.stderr.log in the selected data directory')
         time.sleep(.2)
     raise ValueError('Health check timed out; inspect logs before retrying. No process was force-killed')
 
