@@ -7,6 +7,7 @@
 |当前已发布能力|[功能](FEATURES.md)及对应版本说明，仍须核对代码|
 |迭代顺序|[路线图](ROADMAP.md)|
 |Alpha 收口、Beta 到稳定版验收|[后续迭代计划](POST-ALPHA-PLAN.md)|
+|Windows 局域网访问|[B1-06 与 LAN-01–06](LAN-ACCESS-REQUIREMENTS.md)|
 |实体 NAS 与可移动介质复测|[Alpha 设备验收](ALPHA-DEVICE-VALIDATION.md)|
 |端到端差距及现状|[Alpha 之后的产品审查](POST-ALPHA-AUDIT.md)|
 |alpha.14 NAS 与跨端|[A14-01–06](ALPHA14-REQUIREMENTS.md)|
