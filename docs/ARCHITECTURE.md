@@ -4,6 +4,8 @@
 
 ## 当前实现
 
+仓库根目录保留服务及离线维护入口。下列业务模块位于 `velvet/`，其中来源适配器位于 `velvet/scrapers/`。页面、浏览器脚本及样式位于 `web/`。 [源码布局](development/README.md#源码布局)
+
 - `app.py`：HTTP 接口、SQLite 初始化、扫描、元数据同步、图片缓存、任务与本机播放器。
 - `library_core.py`：影片/版本/分段关系、偏好、关系撤销和备份归档。
 - `index.html`：页面骨架、基础样式、主片库筛选/播放/关系交互，仍含需要逐步拆分的内联逻辑。
@@ -12,7 +14,7 @@
 - `source_catalog.py` / `sources.json`：脱敏来源清单与原生/外部能力区分。
 - `artwork_store.py`：主片库内的持久剧照队列、下载、重试和图片清单。
 - `scripts/release.py`：不导入运行服务的公开源码校验与 Git 归档。
-- `test_*.py`：临时资料与模拟服务上的回归测试。
+- `tests/test_*.py`：临时资料与模拟服务上的回归测试。
 - `builtin_scraper.py`、`scrapers/`：持久队列及第一批移植采集器；网络与拦截判定由刮削和检测共享。
 - `network_checks.py`：有界并发的来源诊断，不改变元数据。
 - `media_libraries.py`：库配置、路径归属、过滤和统计；`management.js` 提供管理界面。

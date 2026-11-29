@@ -26,7 +26,7 @@ def main():
         root=Path(temporary).resolve()
         os.environ.update(VELVET_DATA=str(root/'data'),VELVET_SERVER='0',VELVET_BIND='127.0.0.1',VELVET_PORT=str(args.port))
         import app
-        from data_guard import DataGuard
+        from velvet.data_guard import DataGuard
         with DataGuard(app.DATA):
             class Preview(app.Handler):
                 def do_GET(self):

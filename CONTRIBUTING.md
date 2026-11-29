@@ -5,7 +5,7 @@ Velvet 是早期测试项目。欢迎小范围、可验证的修复，避免把�
 ## 本地开发
 
 1. 使用 Python 3.10+ 克隆仓库。
-2. 运行 `python -m unittest discover -s . -p "test_*.py"`。
+2. 在仓库根目录运行 `python -m unittest discover -s tests -t .`。单项测试用 `python -m unittest tests.test_app`。
 3. 用独立的 `VELVET_DATA` 和测试媒体目录运行 `python app.py`，不要对私人生产资料库做破坏性验证。
 4. 涉及界面的变更请说明桌面、窄屏、键盘和浅/深色检查情况。
 

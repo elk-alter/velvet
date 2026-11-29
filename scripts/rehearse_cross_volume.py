@@ -13,10 +13,10 @@ from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from data_guard import DataGuard
-from storage_inventory import volume_identity,volume_details,StorageInventory
-from organization_service import OrganizationService
-from organization_executor import CopyExecutor
+from velvet.data_guard import DataGuard
+from velvet.storage_inventory import volume_identity,volume_details,StorageInventory
+from velvet.organization_service import OrganizationService
+from velvet.organization_executor import CopyExecutor
 
 
 def snapshot(paths):

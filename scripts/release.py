@@ -51,7 +51,8 @@ def check():
                 if not linked.is_relative_to(ROOT) or not linked.exists():
                     raise ValueError(f'Broken local link in {relative}: {target}')
     # Check scripts embedded in the page, without evaluating them or importing app.py.
-    html = (ROOT / 'index.html').read_text('utf-8')
+    web = ROOT / 'web'
+    html = (web / 'index.html').read_text('utf-8')
     with tempfile.TemporaryDirectory() as tmp:
         for index, script in enumerate(re.findall(r'<script(?:\s[^>]*)?>(.*?)</script>', html, re.S)):
             path = Path(tmp) / f'inline-{index}.js'
@@ -62,9 +63,12 @@ def check():
                   if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'UI_ASSETS' for t in node.targets))
     tracked = {p.as_posix() for p in paths}
     dockerfile = (ROOT / 'Dockerfile').read_text('utf-8')
+    if not any(line.split() == ['COPY', 'web/', './web/'] for line in dockerfile.splitlines()):
+        raise ValueError('Dockerfile must copy the web directory')
     for filename, _ in assets.values():
-        if filename not in tracked or filename not in dockerfile:
-            raise ValueError(f'UI asset missing from Git or Docker: {filename}')
+        relative = (web / filename).relative_to(ROOT).as_posix()
+        if relative not in tracked:
+            raise ValueError(f'UI asset missing from Git: {relative}')
     for name in re.findall(r'(?:src|href)="/([^"?#]+\.(?:js|css))"', html):
         if '/' + name not in assets:
             raise ValueError(f'Page asset not served: {name}')

@@ -2,6 +2,15 @@
 
 开发前检查 Git 工作树、当前运行服务和目标版本。源码变更、公开发行和本机部署各自跟踪。开发与测试使用独立 VELVET_DATA、空闲端口和合成媒体。
 
+## 源码布局
+
+- 根目录保留 `app.py`（HTTP 服务和组合入口）、`service_control.py`（启停）、`full_backup.py`（离线备份命令），以及 Windows、Shell、Docker 和版本配置。
+- `velvet/` 存放 Python 业务模块，采集器在 `velvet/scrapers/`，来源配置在 `velvet/sources.json`。应用入口通过 `velvet` 包导入业务代码。
+- `web/` 存放页面及资源，`app.py` 通过 `UI_ASSETS` 把原有 HTTP 路径映射到该目录。Docker 随镜像复制 `velvet/` 和 `web/`。
+- `tests/` 存放回归测试，从仓库根目录执行 `python -m unittest discover -s tests -t .`。`scripts/` 存放基准测试、打包和演练入口。
+
+## 开发流程
+
 |阶段|先读|按影响补读|
 |---|---|---|
 |需求和排期|[规划索引](../PLAN-INDEX.md)、[alpha.14 需求](../ALPHA14-REQUIREMENTS.md)、[alpha.15 需求](../ALPHA15-REQUIREMENTS.md)|[路线图](../ROADMAP.md)、[体验审计](../UX-AUDIT.md)、[交付台账](../DELIVERY-STATUS.md)|

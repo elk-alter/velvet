@@ -11,7 +11,7 @@
 1. 核实 [功能清单](FEATURES.md)、[需求表](REQUIREMENTS.md)、[路线图](ROADMAP.md) 与实现一致。
 2. 更新 VERSION、README、CHANGELOG 和对应版本说明；保留历史版本文档。
 3. 使用 Python 3.10+ 和 Node.js；安装 `requirements.txt`，准备 Git。Node.js 只用于开发/发布语法检查，不是应用运行依赖。
-4. 运行 `python -m unittest discover -s . -p "test_*.py"`；界面变更补浏览器验证。
+4. 运行 `python -m unittest discover -s tests -t .`。界面变更补浏览器验证。目录或打包配置变更同时验证解压后的 Windows 入口及 Compose 镜像。
 5. 将预期公开文件加入 Git 暂存区，再执行 `python scripts/release.py --check`。检查只覆盖 Git 已跟踪/暂存文件，不能代替人工隐私审查。
 
 检查内容：公开路径、常见凭据模式、文档本地链接、Python/外部及内联 JS 语法、前端静态路由与 Docker 资源、版本与变更记录。检查不访问个人片库，不导入 app.py，不请求资料来源。

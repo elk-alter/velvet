@@ -1,7 +1,7 @@
 Velvet is distributed under the GNU General Public License version 3.
 See LICENSE for the full license text.
 
-Adapted components: scrapers/jav321.py, scrapers/javbus.py, scrapers/fc2.py
+Adapted components: velvet/scrapers/jav321.py, velvet/scrapers/javbus.py, velvet/scrapers/fc2.py
 Upstream: Amane, https://github.com/sqzw-x/amane
 Copyright: the Amane contributors (upstream does not state a year or holder in these files).
 Source revision: 99369d2a862af2eb9a6f95a3d8e668057b7e49d0
@@ -9,28 +9,28 @@ Original paths: src/amane/crawlers/sites/{jav321,javbus,fc2}.py
 Upstream license: GPL-3.0; source license text retained in LICENSE.
 Changes dated 2026-11-02: imports redirected to a Python 3.10-compatible
 Velvet host. Site extraction code retained. Host, queue, transport and integration
-are implemented separately in scrapers/compat.py and builtin_scraper.py.
+are implemented separately in velvet/scrapers/compat.py and velvet/builtin_scraper.py.
 
 The rest of Amane, its branding, UI, dependencies and binaries are not bundled.
 
-Additional adapted component (2026-11-02): scrapers/block.py contains the
+Additional adapted component (2026-11-02): velvet/scrapers/block.py contains the
 _classify_text function from src/amane/net/errors.py at the same source revision.
 Changes: function renamed, enum outputs replaced with strings, empty-response
-check added. network_checks.py follows the upstream connectivity architecture
+check added. velvet/network_checks.py follows the upstream connectivity architecture
 but is implemented for Velvet's transport and configuration.
 
-Additional adapters (2026-11-02): scrapers/airav.py, fc2club.py, fc2ppvdb.py,
+Additional adapters (2026-11-02) under velvet/scrapers/: airav.py, fc2club.py, fc2ppvdb.py,
 freejavbt.py and xcity.py are adapted from the corresponding files under
 src/amane/crawlers/sites/ at the revision above. Imports use the Velvet host;
-parsing logic is retained. sources.json records source IDs and public profile
+parsing logic is retained. velvet/sources.json records source IDs and public profile
 URLs from that revision. No upstream credentials or user configuration is bundled.
 
-Actor image lookup in people_catalog.py follows the exact-filename and Filetree
+Actor image lookup in velvet/people_catalog.py follows the exact-filename and Filetree
 flattening conventions of Amane src/amane/crawlers/actor/sites/gfriends.py at
 the same revision. The cache/worker and UI are implemented for Velvet. No
 GFriends images or index data are bundled or licensed by this repository.
 
-Additional adapters (2026-11-02): scrapers/javdb.py and scrapers/javlibrary.py
+Additional adapters (2026-11-02): velvet/scrapers/javdb.py and velvet/scrapers/javlibrary.py
 are adapted from the matching Amane source paths at revision 99369d2 above.
 Imports use the Velvet host; identity matching, transport and caching are
 implemented by Velvet. No account cookies or credentials are bundled.

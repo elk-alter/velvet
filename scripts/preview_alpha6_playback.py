@@ -29,7 +29,7 @@ def main():
         series.mkdir(parents=True);other.mkdir()
         os.environ.update(VELVET_DATA=str(root/'data'),VELVET_SERVER='0',VELVET_BIND='127.0.0.1',VELVET_PORT=str(args.port))
         import app
-        from data_guard import DataGuard
+        from velvet.data_guard import DataGuard
         with DataGuard(app.DATA):
             clips=[]
             for part,color,seconds in ((20,'royalblue',6),(21,'seagreen',4)):

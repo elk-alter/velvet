@@ -188,10 +188,20 @@ flowchart LR
 
 Python HTTP 服务与 SQLite 提供本机后端，原生 HTML/CSS/JavaScript 提供界面，FFmpeg 提供媒体信息和截图。主片库与硬盘文件列表使用服务端分页，按需读取作品与文件详情。
 
-## 测试与版本定位
+## 源码结构与测试
+
+| 位置 | 内容 |
+|---|---|
+| `velvet/` | 后端业务模块、内置刮削器与来源目录 |
+| `web/` | HTML、CSS 和浏览器脚本 |
+| `tests/` | 后端、HTTP、前端交互及服务回归 |
+| `scripts/` | 基准测试、合成样本、部署预检和打包 |
+| `docs/`、`skills/` | 项目文档与开发接力 |
+
+根目录的 `app.py`、`service_control.py` 和 `full_backup.py` 提供启动、启停和离线备份命令。
 
 ```bash
-python -m unittest discover -s . -p "test_*.py"
+python -m unittest discover -s tests -t .
 ```
 
 现有测试覆盖部分模型、关系撤销、偏好、备份恢复、队列与 HTTP 流程。浏览器交互也做过演示数据和本机服务检查；**这些不是全编码、全平台、长时间运行或大规模片库的完整验收**。仓库提供 [跨平台 CI 配置示例](docs/ci.example.yml)，计划在 Windows、macOS、Linux 上运行后端测试；当前尚未启用自动工作流，测试结果也不等于这些平台已实机可用。

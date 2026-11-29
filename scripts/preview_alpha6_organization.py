@@ -24,7 +24,7 @@ def main():
         before={p:(hashlib.sha256(p.read_bytes()).hexdigest(),p.stat().st_mtime_ns) for p in files}
         os.environ.update(VELVET_DATA=str(root/'data'),VELVET_SERVER='0',VELVET_BIND='127.0.0.1',VELVET_PORT=str(args.port))
         import app
-        from data_guard import DataGuard
+        from velvet.data_guard import DataGuard
         with DataGuard(app.DATA):
             settings=app.config();settings.update(auto_scrape=False,online=False)
             (app.DATA/'settings.json').write_text(json.dumps(settings),encoding='utf-8')

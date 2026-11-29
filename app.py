@@ -6,12 +6,13 @@ from pathlib import Path
 from urllib.request import Request,urlopen
 from urllib.parse import urlparse,quote,parse_qs
 from http.server import ThreadingHTTPServer,BaseHTTPRequestHandler
-from media_naming import fallback_title, generic_name
-from local_media_access import (directory_roots,directory_page,local_directory,playback_info,subtitle_files,read_subtitle,
+from velvet.media_naming import fallback_title, generic_name
+from velvet.local_media_access import (directory_roots,directory_page,local_directory,playback_info,subtitle_files,read_subtitle,
                                 server_media_location,server_media_status)
-from runtime_config import load_runtime, diagnostics
+from velvet.runtime_config import load_runtime, diagnostics
 RUNTIME=load_runtime(sys.argv[1:] if __name__=='__main__' else ())
 ROOT=Path(__file__).resolve().parent
+WEB=ROOT/'web'
 APP_VERSION=(ROOT/'VERSION').read_text('utf-8-sig').strip()
 UI_ASSETS={
  '/workflow.js':('workflow.js','text/javascript'),
@@ -43,7 +44,7 @@ if NAS and __name__=='__main__':
  if MEDIA_ROOT.is_relative_to(DATA) or DATA.is_relative_to(MEDIA_ROOT):raise SystemExit('媒体挂载与运行数据必须使用独立目录')
 DATA.mkdir(parents=True,exist_ok=True)
 if __name__=='__main__':
- from data_guard import DataGuard
+ from velvet.data_guard import DataGuard
  import atexit
  try:DATA_GUARD=DataGuard(DATA)
  except ValueError as error:raise SystemExit(str(error)) from None
@@ -107,17 +108,17 @@ def ensure_manual_card_flags():
    if flag not in columns:c.execute(f'ALTER TABLE videos ADD COLUMN {flag} INTEGER NOT NULL DEFAULT 0')
 
 ensure_manual_card_flags()
-from video_ids import ensure_video_ids
+from velvet.video_ids import ensure_video_ids
 ensure_video_ids(db,DATA)
 
-from media_libraries import MediaLibraries,canonical
-from network_checks import NetworkChecks
-from source_catalog import SourceCatalog,NATIVE_SOURCES
-from people_catalog import PeopleCache,FacetCatalog,actor_key
-from library_governance import CatalogGovernance,actor_state,actor_names,display_tags,record as catalog_record,save_record
-from artwork_store import ArtworkStore
+from velvet.media_libraries import MediaLibraries,canonical
+from velvet.network_checks import NetworkChecks
+from velvet.source_catalog import SourceCatalog,NATIVE_SOURCES
+from velvet.people_catalog import PeopleCache,FacetCatalog,actor_key
+from velvet.library_governance import CatalogGovernance,actor_state,actor_names,display_tags,record as catalog_record,save_record
+from velvet.artwork_store import ArtworkStore
 LIBRARIES=MediaLibraries(db)
-from directory_policy import DirectoryPolicy
+from velvet.directory_policy import DirectoryPolicy
 DIRECTORY_POLICY=DirectoryPolicy(db,LIBRARIES)
 SOURCES=SourceCatalog(lambda path:external_amane_request(path),config)
 NETWORK=NetworkChecks(config,lambda:external_amane_request('metadata?limit=1'),external_probe=lambda ids:external_amane_request('network/check',{'source_ids':ids} if ids else {}),external_sources=lambda:list(dict.fromkeys(s for route in SOURCES.snapshot()['upstream']['routes'].values() for s in route)))
@@ -157,35 +158,34 @@ def identify(stem):
  if not match:return ''
  article,prefix,number=match.groups()
  return 'FC2-'+article if article else prefix.upper()+'-'+number
-from media_presentation import censorship,presentation,identity_presentation,projection_presentation,category_tags,source_metadata
+from velvet.media_presentation import censorship,presentation,identity_presentation,projection_presentation,category_tags,source_metadata
 
-sys.path.insert(0,str(ROOT))
-from resource_leases import ResourceLeases,ResourceBusy,path_resource,video_resources
+from velvet.resource_leases import ResourceLeases,ResourceBusy,path_resource,video_resources
 LEASES=ResourceLeases(db)
 ARTWORK.leases=LEASES
 if __name__=='__main__':LEASES.recover()
-from library_core import LibraryCore
+from velvet.library_core import LibraryCore
 CORE=LibraryCore(db,DATA,presentation,identity_traits=identity_presentation)
 CORE.excluded=LIBRARIES.exclusions
 CORE.filter_rows=LIBRARIES.filter_rows
-from file_review import FileReview
+from velvet.file_review import FileReview
 REVIEW=FileReview(db,binary,DATA)
 REVIEW.leases=LEASES
 REVIEW.excluded=LIBRARIES.exclusions
 REVIEW.allowed=lambda row:bool(LIBRARIES.filter_rows([row]))
-from task_journal import TaskJournal
+from velvet.task_journal import TaskJournal
 JOURNAL=TaskJournal(db)
 ARTWORK.observe=lambda vid,ordinal,state:JOURNAL.observe('images',str(vid)+':'+str(ordinal),state)
 REVIEW.observe=lambda vid,state,result='':JOURNAL.observe('review',str(vid)+':',('failed' if state=='done' and result not in ('passed','') else state),{'reason':result or 'executor_state'})
-from storage_inventory import StorageInventory
+from velvet.storage_inventory import StorageInventory
 INVENTORY=StorageInventory(db,lambda path:inventory_metadata(path),LIBRARIES.exclusions)
-from organization_service import OrganizationService
+from velvet.organization_service import OrganizationService
 ORGANIZATION=OrganizationService(db,INVENTORY)
-from inventory_query import InventoryQuery,InventoryQueryChanged
+from velvet.inventory_query import InventoryQuery,InventoryQueryChanged
 INVENTORY_QUERY=InventoryQuery(INVENTORY)
-from storage_file_details import StorageFileDetails
+from velvet.storage_file_details import StorageFileDetails
 STORAGE_FILES=StorageFileDetails(INVENTORY,INVENTORY_QUERY,LEASES)
-from library_query import LibraryQuery,LibraryQueryChanged
+from velvet.library_query import LibraryQuery,LibraryQueryChanged
 with db() as c:c.execute("UPDATE videos SET locked_fields=?,manual=0 WHERE manual=1 AND locked_fields='[]'",(json.dumps(['title','code','actors','studio','date','plot']),))
 WORK_STATUS={'sync':{'running':False,'phase':'idle'},'images':{'running':False,'failed':0},'scan':STATUS}
 
@@ -275,7 +275,7 @@ def cached_portrait(name):
 
 GOVERNANCE=CatalogGovernance(db,legacy_tag_configuration,LIBRARIES.filter_rows,classify,cached_portrait)
 BROWSE=LibraryQuery(db,CORE,LIBRARIES,DIRECTORY_POLICY,library_config,project=projection_presentation,write_guard=DB_MUTEX)
-from movie_details import MovieDetails
+from velvet.movie_details import MovieDetails
 MOVIE_DETAILS=MovieDetails(BROWSE,REVIEW)
 
 def retag_all():
@@ -410,7 +410,7 @@ BUILTIN_LOCK=threading.Lock()
 BUILTIN_ENGINES={}
 
 def builtin_engine():
- from builtin_scraper import Engine
+ from velvet.builtin_scraper import Engine
  with BUILTIN_LOCK:
   key=str(DATA)
   if key not in BUILTIN_ENGINES:
@@ -504,7 +504,7 @@ def actor_image_bytes(url):
 
 def download_still(url,target,engine,referer):
  if engine=='builtin':return builtin_engine().cache_artwork(url,target,referer)
- from people_catalog import image_payload
+ from velvet.people_catalog import image_payload
  try:
   payload=actor_image_bytes(url)
   if not image_payload(payload):return False
@@ -956,7 +956,7 @@ class Handler(BaseHTTPRequestHandler):
   try:
    if path in UI_ASSETS:
     filename,kind=UI_ASSETS[path]
-    return self.send((ROOT/filename).read_bytes(),kind+'; charset=utf-8')
+    return self.send((WEB/filename).read_bytes(),kind+'; charset=utf-8')
    if path.startswith('/api/review-evidence/'):
     match=re.fullmatch(r'/api/review-evidence/(\d+)/(\d+)',path)
     if not match or not 0<=int(match[2])<32:return self.send({},status=404)
@@ -1089,7 +1089,7 @@ class Handler(BaseHTTPRequestHandler):
      payload['scrape_work']={job['code'].strip().upper():{'id':job['id'],'status':job['status']} for job in latest_jobs}
      payload['scrape_failures']={job['code'].strip().upper():scrape_failure(job)|{'message':job['error'] or job['details']} for job in latest_jobs if job['status']=='failed'}
     if query.get('compact')==['1']:
-     from library_transport import pack_library
+     from velvet.library_transport import pack_library
      payload=pack_library(payload)
     return self.send(payload)
    if path.startswith('/thumb/'):
@@ -1546,7 +1546,7 @@ class Handler(BaseHTTPRequestHandler):
      with db() as c:
       if c.execute("SELECT 1 FROM scrape_jobs WHERE status IN ('queued','running','submitting','cancelling')").fetchone():raise ValueError('请先完成或取消当前刮削任务，再切换引擎')
      if engine=='builtin':
-      from builtin_scraper import source_types
+      from velvet.builtin_scraper import source_types
       source_types()
     proxy=str(a.get('proxy',cfg.get('scrape_proxy',''))).strip()
     if proxy:

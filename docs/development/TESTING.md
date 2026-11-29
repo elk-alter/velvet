@@ -3,10 +3,12 @@
 ## 通用命令
 
 ```bash
-python -m unittest discover -s . -p "test_*.py"
+python -m unittest discover -s tests -t .
 python scripts/release.py --check
 git diff --check
 ```
+
+从仓库根目录运行命令。定向测试使用 `tests.test_模块名`。旧版本 Git 标签中保留旧目录和当时的命令。
 
 release.py只检查Git跟踪/暂存文件；新增文件需先加入Git。它检查Python/JS语法、部分隐私模式、文档本地链接、静态资源与Docker、版本记录，不运行后端测试，也不替代人工秘密审查或浏览器验证。无需每次变更重复完整发布流程；按影响选检查，正式发布再完成全套。
 
@@ -60,25 +62,25 @@ FAT32/只读卷/空间容量为模拟；实际DACL不等于所有网络ACL通过
 
 ### alpha.6恢复与升级
 
-`python -m unittest test_restore_reconciliation test_full_backup test_video_ids test_organization_http -q`覆盖主库/离线对账、完整回执、恢复ID水位、真实HTTP名称确认/鉴权/计划过期。移动六个检查点使用合成SystemExit，保留步骤并通过批准反向后对账；不是物理拔盘或进程强杀。
+`python -m unittest tests.test_restore_reconciliation tests.test_full_backup tests.test_video_ids tests.test_organization_http -q`覆盖主库/离线对账、完整回执、恢复ID水位、真实HTTP名称确认/鉴权/计划过期。移动六个检查点使用合成SystemExit，保留步骤并通过批准反向后对账；不是物理拔盘或进程强杀。
 
 `python scripts/rehearse_upgrade.py`当前默认从alpha.5发布提交44f7373取源码，重复迁移后复制/移动/反向，恢复前完整对账、保留副本与回执，再启动旧程序核对18类资料、4张内置库表、两份配置及6个图片/OCR证据缓存。核对每一步人工决定，受控模拟执行队列且禁止外部请求，详见[升级验收](../ALPHA6-UPGRADE-VALIDATION.md)。可用--baseline指定兼容alpha.5模式的历史，不承诺任意旧版本；不是实际OCR识别或灾难恢复矩阵。源码包没有Git历史，演练从checkout运行，不能冒充包内测试。默认提交依据本地Git历史，不假设存在版本标签。
 
-`python -m unittest test_upgrade_preservation -q`不依赖Git，覆盖已改变的人工资料/图像/内置缓存完整恢复与重启队列规则，随默认全量测试执行。scripts/upgrade_fixture.py仅用于合成演练，不导入生产数据。
+`python -m unittest tests.test_upgrade_preservation -q`不依赖Git，覆盖已改变的人工资料/图像/内置缓存完整恢复与重启队列规则，随默认全量测试执行。scripts/upgrade_fixture.py仅用于合成演练，不导入生产数据。
 
 
-`python -m unittest test_presentation_identity test_features test_library_query_core test_library_query test_server_browse test_location_core test_upgrade_preservation -q`核对身份/展示一致性、人工字段锁与查询/位置/恢复。历史键与聚合比对、同机HTTP计时的实际证据见ALPHA6-PERFORMANCE；没有浏览器绘制时不宣称首屏验收。
+`python -m unittest tests.test_presentation_identity tests.test_features tests.test_library_query_core tests.test_library_query tests.test_server_browse tests.test_location_core tests.test_upgrade_preservation -q`核对身份/展示一致性、人工字段锁与查询/位置/恢复。历史键与聚合比对、同机HTTP计时的实际证据见ALPHA6-PERFORMANCE；没有浏览器绘制时不宣称首屏验收。
 
 
-`python -m unittest test_movie_details test_movie_detail_view test_server_browse test_library_query test_library_query_core -q`覆盖分页/首选/续播/跨页下一段/隐藏成员编辑上限/NULL旧数据/schema1聚合迁移、鉴权与恢复/重启令牌、缓存适配与关闭后迟到响应。实际媒体解码和全部关闭/导航入口仍需独立验收。
+`python -m unittest tests.test_movie_details tests.test_movie_detail_view tests.test_server_browse tests.test_library_query tests.test_library_query_core -q`覆盖分页/首选/续播/跨页下一段/隐藏成员编辑上限/NULL旧数据/schema1聚合迁移、鉴权与恢复/重启令牌、缓存适配与关闭后迟到响应。实际媒体解码和全部关闭/导航入口仍需独立验收。
 
 `python scripts/benchmark_movie_details.py --counts 10000 50000 --output report.json`用独立进程覆盖单作品的极多分段和极多版本。每场景先记录索引准备，再测首次详情及20次暖HTTP、响应字节、每请求呈现文件数、进程峰值；禁止全作品hierarchy，超大编辑必须在加载前拒绝。HTTP不是浏览器绘制；较慢压力场景不靠删测或改目标放行。
 
-`python -m unittest test_detail_navigation test_library_query test_movie_details test_movie_detail_view test_server_browse -q`覆盖关闭确认的取消/放弃/Esc、演员/标签跳转、确认过期后不关另一文件，以及非代表分段的演员/标签/厂商/标题命中、跨版本标签隔离、排除目录和旧匹配快照失效。Node用例执行实际内联处理器；不等于真实视频播放或浏览器原生离页提示验证。质量备注等其它表单、全部管理/历史入口仍需分别审计。
+`python -m unittest tests.test_detail_navigation tests.test_library_query tests.test_movie_details tests.test_movie_detail_view tests.test_server_browse -q`覆盖关闭确认的取消/放弃/Esc、演员/标签跳转、确认过期后不关另一文件，以及非代表分段的演员/标签/厂商/标题命中、跨版本标签隔离、排除目录和旧匹配快照失效。Node用例执行实际内联处理器；不等于真实视频播放或浏览器原生离页提示验证。质量备注等其它表单、全部管理/历史入口仍需分别审计。
 
-`python -m unittest test_presentation_identity test_library_query test_movie_details test_library_query_core -q`还覆盖列表窄投影的384组合与人工标题保护、旧自定义完整展示回调、HTTP主库恢复后重新查询、NULL/缺列升级及匹配/选择结果。完整展示的Git基线差分在开发checkout核对；不是只比较两个同用新helper的实现。benchmark_browse计入首次投影与范围构建，不预热后再冒充冷启动。
+`python -m unittest tests.test_presentation_identity tests.test_library_query tests.test_movie_details tests.test_library_query_core -q`还覆盖列表窄投影的384组合与人工标题保护、旧自定义完整展示回调、HTTP主库恢复后重新查询、NULL/缺列升级及匹配/选择结果。完整展示的Git基线差分在开发checkout核对；不是只比较两个同用新helper的实现。benchmark_browse计入首次投影与范围构建，不预热后再冒充冷启动。
 
-`python -m unittest test_review_navigation test_detail_navigation test_server_browse test_movie_detail_view -q`验证取消/迟到结果转发、质量草稿刷新及保存中继续编辑、关闭清理与分段隔离、质量独立离开确认、移除库记录的当前/迟到处理。异步Node场景需显式完成标记，未完成不能仅凭进程exit0通过。浏览器合成样本另验证只改质量表单的切换/物理入口/工作台/关闭、标记刷新、独立保存和丢弃后重开；不是实际视频解码/续播或全部管理/排除入口验收。
+`python -m unittest tests.test_review_navigation tests.test_detail_navigation tests.test_server_browse tests.test_movie_detail_view -q`验证取消/迟到结果转发、质量草稿刷新及保存中继续编辑、关闭清理与分段隔离、质量独立离开确认、移除库记录的当前/迟到处理。异步Node场景需显式完成标记，未完成不能仅凭进程exit0通过。浏览器合成样本另验证只改质量表单的切换/物理入口/工作台/关闭、标记刷新、独立保存和丢弃后重开；不是实际视频解码/续播或全部管理/排除入口验收。
 
 ### 可播放合成片库与排除确认
 
@@ -87,7 +89,7 @@ FAT32/只读卷/空间容量为模拟；实际DACL不等于所有网络ACL通过
 浏览器实际验证第20段6秒播放结束时草稿确认、取消保留/放弃后跨页到第21段4秒并停止于缺失的22段、结束后重播从零；排除取消/确认/恢复、两表单草稿、390px确认页和Esc。10项相关客户端回归还覆盖旧进度/刷新/重播回调、旧元数据、续播取消、确认页重复提交/Esc应用中保护、失败与陈旧/迟到结果。该合成样本不替代大库浏览器首屏、音轨/全屏、物理断盘或最终发行包验收。
 
 
-`python -m unittest test_detail_metadata test_detail_navigation test_review_navigation test_movie_detail_view test_server_browse -q`还覆盖资料保存期间继续输入、单次提交、失败保留、另一详情/同ID重开/待定导航的迟到隔离，关系改变的400分页重试、人工+自动标签和演员链接即时更新、历史演员页标题与分页。保存回读使用原详情及既有导航代数；不是另一个业务任务代数。浏览器用上述可播放样本验证实际保存后的链接/锁/分页、独立质量草稿、演员历史和播放器在桌面/390px内容区内可见；模型网络延迟不能写成浏览器实测。
+`python -m unittest tests.test_detail_metadata tests.test_detail_navigation tests.test_review_navigation tests.test_movie_detail_view tests.test_server_browse -q`还覆盖资料保存期间继续输入、单次提交、失败保留、另一详情/同ID重开/待定导航的迟到隔离，关系改变的400分页重试、人工+自动标签和演员链接即时更新、历史演员页标题与分页。保存回读使用原详情及既有导航代数；不是另一个业务任务代数。浏览器用上述可播放样本验证实际保存后的链接/锁/分页、独立质量草稿、演员历史和播放器在桌面/390px内容区内可见；模型网络延迟不能写成浏览器实测。
 
 
 ### 未预热的大库浏览器样本
@@ -96,12 +98,12 @@ FAT32/只读卷/空间容量为模拟；实际DACL不等于所有网络ACL通过
 
 浏览器只读body[data-library-ready-ms]，它从导航起计时，在卡片绘制后两次requestAnimationFrame设置；等待该属性再记录卡片数量/总数，reload后另记暖首屏。不是图片解码/LCP或20次暖HTTP的替代；不要把误恢复旧筛选的空页当成大库首屏。通过带Token的runtime/stop退出，关闭测试页。生产进程保持原样。
 
-`python -m unittest test_library_query_core test_library_query test_movie_details test_server_browse test_presentation_identity -q`包含质量空记录两种等价规则状态、无画质/NULL/负值、人工水印/接受/指纹过期、目标变化，以及过滤条件下全局统计的偏好/缺失/分段语义。卡片TEMP聚合仅当前连接，不改范围缓存或持久schema。
+`python -m unittest tests.test_library_query_core tests.test_library_query tests.test_movie_details tests.test_server_browse tests.test_presentation_identity -q`包含质量空记录两种等价规则状态、无画质/NULL/负值、人工水印/接受/指纹过期、目标变化，以及过滤条件下全局统计的偏好/缺失/分段语义。卡片TEMP聚合仅当前连接，不改范围缓存或持久schema。
 
 
 ### 文件组跳过
 
-`python -m unittest test_organization_skip test_organization_cleanup test_organization_http test_restore_reconciliation test_disk_skip -q`验证成组/摘要/停止状态、commit/bind/move-stage拒绝、copy/move/keep其余范围、重启和claim竞态、暂停/继续、复制及verified暂存清理保留决定、复制解绑/移动反向和主库备份恢复。跳过不修改批准清单或伪造done。
+`python -m unittest tests.test_organization_skip tests.test_organization_cleanup tests.test_organization_http tests.test_restore_reconciliation tests.test_disk_skip -q`验证成组/摘要/停止状态、commit/bind/move-stage拒绝、copy/move/keep其余范围、重启和claim竞态、暂停/继续、复制及verified暂存清理保留决定、复制解绑/移动反向和主库备份恢复。跳过不修改批准清单或伪造done。
 
 `python scripts/preview_alpha6_organization.py --report work/organization-ui.json`只在新临时目录建立两段合成字节视频及一份字幕、哨兵，批准并暂停一个copy任务，不开自动刮削。用输出URL打开任务，审阅Skip Example文件组，返回应不执行；确认后刷新仍2项跳过；继续应只生成Continue Example目标，已完成1/跳过2及历史一致。它不是播放编码或真实媒体测试。安全runtime/stop可能先waiting:true，应等工作线程停止后同端点再试；成功退出复核源/哨兵SHA和mtime不变。descriptor含临时本机路径，仅留本地。
 
@@ -110,6 +112,6 @@ test_disk_skip执行真实确认处理器，验证请求中同时锁按钮/复�
 
 ### 登记目录身份与重连
 
-`python -m unittest test_storage_reconnect test_storage_reconnect_http test_storage_reconnect_client test_storage_inventory test_storage_file_details test_organization_service -q`覆盖同目录改名、同卷其它目录/等属性替换拒绝、独立根/模拟新卷、旧表重复升级/不编造证明、扫描和摘要变化、盘点途中换卷、单设备权限失败、规划/准备及详情目录保护。HTTP覆盖ID、Token/NAS、确认/摘要和独立人工确认。Node用真实表单处理器验证单次提交、失败/迟到隔离和登记期间继续输入保留；不等于浏览器注入网络延迟。
+`python -m unittest tests.test_storage_reconnect tests.test_storage_reconnect_http tests.test_storage_reconnect_client tests.test_storage_inventory tests.test_storage_file_details tests.test_organization_service -q`覆盖同目录改名、同卷其它目录/等属性替换拒绝、独立根/模拟新卷、旧表重复升级/不编造证明、扫描和摘要变化、盘点途中换卷、单设备权限失败、规划/准备及详情目录保护。HTTP覆盖ID、Token/NAS、确认/摘要和独立人工确认。Node用真实表单处理器验证单次提交、失败/迟到隔离和登记期间继续输入保留；不等于浏览器注入网络延迟。
 
 `python scripts/preview_alpha6_reconnect.py --report work/reconnect-ui.json`建立独立临时合成位置：一个目录登记后改名、一个删除应用证明的旧登记、一个路径替换后保留原目录、一个等内容错误目录及哨兵。使用输出设备页及descriptor的候选路径；验证错误目录拒绝、确认重连/快照/详情、旧登记双确认/390px、替换目录默认拒绝及明确新登记保留旧快照。所有源SHA/mtime退出复核，runtime/stop安全结束。它模拟目录位置变化，不是实际拔盘、盘符变化、exFAT或已批准任务的路径恢复测试。

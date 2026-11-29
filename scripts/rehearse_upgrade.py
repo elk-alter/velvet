@@ -13,7 +13,7 @@ from contextlib import closing
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from full_backup import create,restore,preview_restore
+from velvet.full_backup import create,restore,preview_restore
 
 
 def run(baseline):
@@ -63,7 +63,7 @@ copy=execute('copy',target/'copy')
 move=execute('move',target/'move')
 blocked=app.CORE.preview_restore(app.CORE.backup('post-move'))
 assert blocked['ready'],blocked['problems']
-from full_backup import preview_restore,restore
+from velvet.full_backup import preview_restore,restore
 old_report=preview_restore(app.DATA,Path(sys.argv[5]))
 assert not old_report['ready'],'Pre-move snapshot unexpectedly matched moved files'
 try:restore(app.DATA,Path(sys.argv[5]),old_report)
