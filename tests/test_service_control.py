@@ -9,6 +9,7 @@ import unittest
 import time
 from contextlib import closing
 from pathlib import Path
+from threading import Thread
 from . import ROOT
 from urllib.request import urlopen
 from service_control import LOCAL_HTTP, local_instance, stop
@@ -97,8 +98,12 @@ class ServiceControlTests(unittest.TestCase):
                         self.assertIsNone(connection.execute('SELECT 1 FROM ' + table + ' WHERE owner=?', (old_claim,)).fetchone())
                 with LOCAL_HTTP.open(f'http://127.0.0.1:{port}/api/library/query', timeout=5) as response:
                     self.assertEqual(response.status, 200)
+                # The test is the direct parent. Reap the child while stop checks its PID on POSIX.
+                reaper = Thread(target=restarted.wait, daemon=True)
+                reaper.start()
                 stop(data, 15)
-                self.assertEqual(restarted.wait(timeout=10), 0)
+                reaper.join(5)
+                self.assertEqual(restarted.returncode, 0)
             finally:
                 for process in processes:
                     if process.poll() is None:
