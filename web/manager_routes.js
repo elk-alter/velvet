@@ -263,7 +263,7 @@ async function renderLanSettings(){
    <form id="lanSetup">
     <div class="row">
      <label>网卡和地址 <select name="address" required><option value="">选择专用网络</option>${options}</select></label>
-     <label>端口 <input name="port" type="number" min="1" max="65535" value="8766" required></label>
+     <label>端口 <input name="port" type="number" min="1" max="65535" value="${Number(state.default_port)||8765}" required></label>
     </div>
     <div class="row">
      <label>管理员账号 <input name="username" value="velvet" maxlength="64" autocomplete="username" required></label>

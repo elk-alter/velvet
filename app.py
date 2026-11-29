@@ -1114,7 +1114,7 @@ class Handler(BaseHTTPRequestHandler):
     return self.send(context)
    if path=='/api/lan/status' and not NAS and self.lan_sessions() is None:return self.send(LAN.status())
    if path.startswith('/api/lan/') and not NAS and self.lan_sessions() is None:
-    if path=='/api/lan/setup':return self.send(LAN.setup()|{'libraries':[{'path':p['path'],'name':p['name'] or Path(p['path']).name or p['path']} for p in LIBRARIES.policies()]})
+    if path=='/api/lan/setup':return self.send(LAN.setup()|{'default_port':RUNTIME.port,'libraries':[{'path':p['path'],'name':p['name'] or Path(p['path']).name or p['path']} for p in LIBRARIES.policies()]})
     if path=='/api/lan/certificate':
      certificate=LAN.certificate()
      if certificate:return self.send(certificate,'application/x-x509-ca-cert')

@@ -8,6 +8,7 @@ const {chromium} = require('playwright');
     const local = await browser.newPage();
     await local.goto(process.env.VELVET_TEST_LOCAL + '/?manage=lan');
     await local.getByLabel('网卡和地址').selectOption('127.0.0.1');
+    assert.equal(await local.getByLabel('端口').inputValue(),new URL(process.env.VELVET_TEST_LOCAL).port);
     await local.getByLabel('端口').fill(process.env.VELVET_TEST_PORT);
     await local.getByLabel('管理员账号').fill(process.env.VELVET_TEST_USER);
     await local.getByLabel('管理员密码').fill(process.env.VELVET_TEST_PASSWORD);
