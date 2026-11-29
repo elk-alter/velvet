@@ -8,11 +8,13 @@
 
 1. 复制 `.env.example` 为 `.env`。
 2. 填写至少 12 位的 `VELVET_PASSWORD`、媒体共享目录 `MEDIA_PATH` 和应用数据目录 `DATA_PATH`。预先创建这些目录。容器默认使用 UID/GID `1000:1000`，可用 `VELVET_UID` 和 `VELVET_GID` 设为 NAS 专用账号。向该账号授予数据目录读写权限，以及媒体目录读取和遍历权限。
-3. 执行 `docker compose up -d --build`，用 `docker compose ps` 确认状态为 healthy。启动失败时用 `docker compose logs --tail 50 velvet` 检查目录、权限与端口。
-4. 默认从宿主机访问 `http://127.0.0.1:8765`。局域网访问在 `.env` 中把 `VELVET_PUBLISH_IP` 设为 NAS 的指定局域网地址，再执行 `docker compose up -d`。客户端打开该地址，使用 `VELVET_USER` 和密码登录。
+3. 宿主机有 Python 3.10 或更新版本时，可执行 `python scripts/nas_up.py`，预检目录后启动 Compose。可用 `--check` 单独预检。也可在 NAS 面板核对目录后从面板启动。用 `docker compose ps` 确认状态为 healthy，启动失败时用 `docker compose logs --tail 50 velvet` 检查目录、权限与端口。
+4. 默认从宿主机访问 `http://127.0.0.1:8765`。局域网访问在 `.env` 中把 `VELVET_PUBLISH_IP` 设为 NAS 的指定局域网地址，再运行同一启动脚本。客户端打开该地址，使用 `VELVET_USER` 和密码登录。
 5. 从片库点「导入」，浏览容器目录 `/media` 或其中的子目录。NAS 的物理路径只在 `.env` 使用。移动宿主机目录时保持容器挂载目标 `/media`，已有索引可以继续读取。
 
 媒体和容器系统目录保持只读。数据与备份位于 `DATA_PATH/runtime`，进程锁位于同一个宿主机挂载的上层目录。实际改名、移动、复制与撤销由 Windows 本机的硬盘整理工作区执行。NAS 播放受浏览器解码能力影响，遇到不兼容格式时从设备的共享目录使用本地播放器。服务端目录选择器以及经过认证的 `GET /api/server-media` 可以查看挂载状态。
+
+部分 Docker Compose 环境仍会自动创建拼错的绑定目录。启动脚本在宿主机核对 Compose 解析出的实际路径。已解压 alpha.14 或 alpha.15 的用户可以从当前仓库取预检脚本，用 `--project-dir` 指向解压目录。通过 NAS 面板启动时，两个宿主机目录应已存在且相互独立。 [Docker Compose 上游记录](https://github.com/docker/compose/issues/13602)
 
 HTTP Basic 在明文 HTTP 上不加密。局域网以外通过 VPN 或 HTTPS 反向代理访问，并用防火墙限制直连。品牌、架构和设备覆盖以 [交付台账](DELIVERY-STATUS.md) 的实测记录为准。
 

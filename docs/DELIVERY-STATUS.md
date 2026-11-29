@@ -24,6 +24,10 @@
 | 源码包 | Windows Python 3.10.6 的 453 项回归通过。修正过一次播放路由的资源锁定顺序，最终包重新执行完整回归和 Compose 验收。 |
 | A14-06 | 待实际 NAS 及跨设备局域网验收。已验证范围为 Windows 上的 Linux amd64 容器与同机浏览器。 |
 
+**2026-11-29 补测。** 用 alpha.15 发布包绑定宿主机指定的局域网地址，独立容器客户端分别经该地址和容器网络访问，验证认证、Range、SRT、非兼容 AVI 的共享目录回退以及源文件校验。两端位于同一台物理主机。使用 Linux 权限为 `000` 的合成挂载，验证 UID 1000 会收到权限提示。
+
+Docker Desktop 的 Compose 2.34 在一个缺失宿主机绑定源的测试中仍启动了容器。新增的 [宿主机预检](../scripts/nas_up.py) 直接解析 Compose 的实际挂载配置。用 alpha.15 发布包验证了缺失目录在启动前被拒绝且未生成，合法目录可以启动。该工具可配合已解压的 alpha.14 或 alpha.15 源码包运行。 [Docker Compose 上游记录](https://github.com/docker/compose/issues/13602)
+
 ## alpha.13
 
 2026-11-23。候选提交 `4339a61` 已通过验收，同日发布 GitHub 预发布版并部署到 Windows 本机 8765。发布附件与本地验收源码包的 SHA-256 一致。 [alpha.13 需求](ALPHA13-REQUIREMENTS.md) · [GitHub 预发布](https://github.com/elk-alter/velvet/releases/tag/v0.1.0-alpha.13)
