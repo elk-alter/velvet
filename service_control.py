@@ -108,7 +108,8 @@ def start(data, port, timeout):
     data.mkdir(parents=True, exist_ok=True)
     startup_id = secrets.token_hex(16)
     env = dict(os.environ, VELVET_DATA=str(data), VELVET_PORT=str(port), VELVET_STARTUP_ID=startup_id)
-    flags = getattr(subprocess, 'DETACHED_PROCESS', 0) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
+    # A hidden console keeps the Windows venv redirector's stdio usable for the child.
+    flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
     with (data/'service.stdout.log').open('ab') as out, (data/'service.stderr.log').open('ab') as err:
         process = subprocess.Popen([sys.executable, str(ROOT/'app.py'), '--no-browser', '--port', str(port)], cwd=ROOT, env=env,
                                    stdin=subprocess.DEVNULL, stdout=out, stderr=err, creationflags=flags,
@@ -123,7 +124,7 @@ def start(data, port, timeout):
                 return
         except (OSError, ValueError, KeyError):pass
         if process.poll() is not None:
-            raise ValueError('Startup failed; see service.stderr.log in the selected data directory')
+            raise ValueError(f'Startup failed (exit {process.returncode}); see service.stderr.log in the selected data directory')
         time.sleep(.2)
     raise ValueError('Health check timed out; inspect logs before retrying. No process was force-killed')
 

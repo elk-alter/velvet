@@ -7,6 +7,7 @@ import re
 import shutil
 import socket
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -67,13 +68,17 @@ def data_files(data):
         if not root.exists():
             continue
         no_links(root)
-        for parent, dirs, files in os.walk(root):
-            for name in dirs:
-                no_links(Path(parent) / name)
-            for name in files:
-                path = Path(parent) / name
-                if path.suffix.lower() in suffixes:
-                    yield no_links(path)
+        pending = [root]
+        while pending:
+            with os.scandir(pending.pop()) as entries:
+                for item in entries:
+                    info = item.stat(follow_symlinks=False)
+                    if stat.S_ISLNK(info.st_mode) or getattr(info, 'st_file_attributes', 0) & 1024:
+                        raise ValueError('应用数据目录包含链接或挂载点，请先核对')
+                    if stat.S_ISDIR(info.st_mode):
+                        pending.append(item.path)
+                    elif stat.S_ISREG(info.st_mode) and Path(item.name).suffix.lower() in suffixes:
+                        yield Path(item.path)
 
 
 def database(path):
