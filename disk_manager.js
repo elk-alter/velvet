@@ -80,8 +80,13 @@ function diskRenderBatchProgress(devices=[]){
  const labels={offline:'设备离线或位置尚待核对',failed:'盘点失败，可检查设备后重试',running:'盘点中'};
  const names=new Map(devices.map(device=>[device.id,device.alias]));
  host.innerHTML=`<section class="diskScope"><strong>批量盘点 · ${esc(diskState(batch.state))} · ${done}/${batch.items.length} 个位置完成</strong>
+  <button type="button" onclick="diskBrowseBatchScope()">查看本批位置</button>
   <ul>${batch.items.map(item=>`<li>${esc(names.get(item.device)||$('disk-device-'+item.device)?.querySelector('h3')?.textContent||'盘点位置')}
    · ${esc(labels[item.state]||diskState(item.state))} · ${item.processed} 个已处理${item.failed?' · '+item.failed+' 个异常':''}</li>`).join('')}</ul></section>`;
+}
+function diskBrowseBatchScope(){
+ const ids=diskHomeBatch.items.map(item=>item.device).filter(id=>$('disk-device-'+id)).sort();
+ if(ids.length)diskGo('storage-files',ids.join(','));
 }
 function diskWatchBatch(){
  clearTimeout(diskInventoryTimer);
@@ -232,6 +237,11 @@ function diskSelectAll(){
  diskSelection.mode='all';diskSelection.excluded.clear();
  document.querySelectorAll('.diskSelect').forEach(box=>box.checked=true);diskSelectionText();
 }
+function diskExcludePageConflicts(){
+ for(const box of document.querySelectorAll('.diskSelect[data-conflict]:checked')){
+  box.checked=false;diskSelect(box);
+ }
+}
 function diskClearSelection(){
  diskSelection.mode='selected';diskSelection.rows.clear();diskSelection.excluded.clear();
  document.querySelectorAll('.diskSelect').forEach(box=>box.checked=false);diskSelectionText();
@@ -260,7 +270,7 @@ async function diskReviewSelection(button){
 async function diskReview(params){
  const data=await managerGet('/api/organization/preview?id='+encodeURIComponent(params.source)+'&offset='+(Number(params.offset)||0));diskPlan=data;
  if(diskSelection.plan!==data.id){diskSelection={plan:data.id,mode:'selected',rows:new Map(),excluded:new Map()};diskEdits.clear()}
- renderManagerShell('审阅整理预览',diskIntro('02 · 选择范围','每一项改动，都可以检查',data.operation==='keep'?'选择本页、跨页已选或全部视频。原位保留不修改路径；生成计划时会重新核对设备和完整哈希。':'选择本页、跨页已选或全部视频。目标路径可修改；生成执行计划时会重新核对源文件与完整哈希。')+DiskFileSelection.originPanel(data.id)+diskSpaceNotice(data.space)+`<div class="diskScope"><strong id="diskScope"></strong><div class="row"><button onclick="diskSelectPage()">选择本页</button><button onclick="diskSelectAll()">选择全部视频</button><button onclick="diskClearSelection()">清空选择</button><button id="diskReviewSelection" onclick="diskReviewSelection(this)">检查所选范围</button></div><div id="diskSelectionReview" aria-live="polite"></div></div>${diskPagination('organization-review',data.id,data)}<div class="diskFileList">${data.items.map(entry=>`<article class="diskPlanRow"><label class="diskCheck"><input type="checkbox" class="diskSelect" data-index="${entry.index}" data-bytes="${entry.size}" ${diskSelected(entry.index)?'checked':''} onchange="diskSelect(this)"><span><strong>${esc(entry.source_metadata.title||entry.relative)}</strong><small>${diskBytes(entry.size)} · ${entry.companions.length} 个关联资源</small></span></label><p class="path">${entry.device_alias?esc(entry.device_alias)+' · ':''}${esc(entry.source)}</p>${data.operation==='keep'?'<p class="muted">原位保留，不修改文件路径。</p>':`<label>目标相对路径<input data-index="${entry.index}" value="${esc(diskEdits.get(entry.index)??entry.destination.slice(data.target.length+1))}" oninput="diskEdit(this)"></label>`}${entry.conflicts.length?`<p class="diskWarning">待解决：${esc((entry.conflict_messages||entry.conflicts).join('、'))}</p>`:''}</article>`).join('')}</div>`+diskPagination('organization-review',data.id,data)+`<section class="diskScope"><p><strong>本次操作 · ${({keep:'原位保留',copy:'安全复制',move:'同盘改名或移动'})[data.operation]}</strong></p><button type="button" onclick="history.back()">返回上一页</button><p class="muted">${data.operation==='keep'?'原文件及伴随资源保持原位，仅校验和关联资料。共享资源单独列明，不自动认领。':'跨盘请使用复制。相同目标不会覆盖；共享资源将单独列明并保留原位。'}</p><button class="accent" onclick="diskPrepare(this)">完整校验并生成执行计划</button><p id="diskPreparing" class="muted" role="status"></p></section>`);diskSelectionText();if(diskEdits.size)managerDirty=true;
+ renderManagerShell('审阅整理预览',diskIntro('02 · 选择范围','每一项改动，都可以检查',data.operation==='keep'?'选择本页、跨页已选或全部视频。原位保留不修改路径；生成计划时会重新核对设备和完整哈希。':'选择本页、跨页已选或全部视频。目标路径可修改；生成执行计划时会重新核对源文件与完整哈希。')+DiskFileSelection.originPanel(data.id)+diskSpaceNotice(data.space)+`<div class="diskScope"><strong id="diskScope"></strong><div class="row"><button onclick="diskSelectPage()">选择本页</button>${data.items.some(entry=>entry.conflicts?.length)?'<button onclick="diskExcludePageConflicts()">取消选择本页冲突项</button>':''}<button onclick="diskSelectAll()">选择全部视频</button><button onclick="diskClearSelection()">清空选择</button><button id="diskReviewSelection" onclick="diskReviewSelection(this)">检查所选范围</button></div><div id="diskSelectionReview" aria-live="polite"></div></div>${diskPagination('organization-review',data.id,data)}<div class="diskFileList">${data.items.map(entry=>`<article class="diskPlanRow"><label class="diskCheck"><input type="checkbox" class="diskSelect" data-index="${entry.index}" data-bytes="${entry.size}" ${entry.conflicts?.length?'data-conflict':''} ${diskSelected(entry.index)?'checked':''} onchange="diskSelect(this)"><span><strong>${esc(entry.source_metadata.title||entry.relative)}</strong><small>${diskBytes(entry.size)} · ${entry.companions.length} 个关联资源</small></span></label><p class="path">${entry.device_alias?esc(entry.device_alias)+' · ':''}${esc(entry.source)}</p>${data.operation==='keep'?'<p class="muted">原位保留，不修改文件路径。</p>':`<label>目标相对路径<input data-index="${entry.index}" value="${esc(diskEdits.get(entry.index)??entry.destination.slice(data.target.length+1))}" oninput="diskEdit(this)"></label>`}${entry.conflicts.length?`<p class="diskWarning">待解决：${esc((entry.conflict_messages||entry.conflicts).join('、'))}</p>`:''}</article>`).join('')}</div>`+diskPagination('organization-review',data.id,data)+`<section class="diskScope"><p><strong>本次操作 · ${({keep:'原位保留',copy:'安全复制',move:'同盘改名或移动'})[data.operation]}</strong></p><button type="button" onclick="history.back()">返回上一页</button><p class="muted">${data.operation==='keep'?'原文件及伴随资源保持原位，仅校验和关联资料。共享资源单独列明，不自动认领。':'跨盘请使用复制。相同目标不会覆盖；共享资源将单独列明并保留原位。'}</p><button class="accent" onclick="diskPrepare(this)">完整校验并生成执行计划</button><p id="diskPreparing" class="muted" role="status"></p></section>`);diskSelectionText();if(diskEdits.size)managerDirty=true;
 }
 async function diskPrepare(button){
  if(button.disabled)return;
