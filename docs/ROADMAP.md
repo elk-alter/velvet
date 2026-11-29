@@ -1,6 +1,6 @@
 # 迭代路线图
 
-alpha.13 集中改善日常操作、播放和资料恢复。范围见 [alpha.13 需求](ALPHA13-REQUIREMENTS.md)，实际进度见 [交付台账](DELIVERY-STATUS.md)。历史体验问题见 [U01–U40](UX-AUDIT.md)，已有能力见 [功能清单](FEATURES.md)。
+alpha.14 和 alpha.15 已预发布，分别覆盖容器与跨端基础、多盘盘点与整理。实际 NAS、跨设备局域网及可移动介质的验收按设备补充。实测证据见 [交付台账](DELIVERY-STATUS.md)，已有能力见 [功能清单](FEATURES.md)。
 
 ## 接下来怎么更新
 

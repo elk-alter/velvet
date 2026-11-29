@@ -1,5 +1,29 @@
 # 需求交付台账
 
+## alpha.15
+
+2026-11-29。提交 `b57ef29` 已发布并部署到 Windows 本机 8765。从本机 alpha.13 直接升级，保留旧程序、升级前数据备份及 2,048 条视频索引。GitHub 下载附件、校验清单与验收源码包一致。 [A15-01–05](ALPHA15-REQUIREMENTS.md) · [预发布](https://github.com/elk-alter/velvet/releases/tag/v0.1.0-alpha.15)
+
+| 范围 | 验收结果 |
+|---|---|
+| A15-01–03 | Edge 用三个合成位置测试选中两个、批量盘点、固定范围、自动去重、跨页选择、路径修正与审批。复制并入库 53 个选定文件，撤销绑定后保留已复制文件。离线快照和未完成批次的重启状态有接口回归。 |
+| A15-04–05 | Windows C、D 两个实际 NTFS 卷上验证跨卷复制、检查点中断续跑、同盘移动与反向任务。源视频、字幕和无关哨兵保持原状。另完成 alpha.14 升级及回滚演练。 |
+| 全量及性能 | 最终源码包 456 项回归通过。5 万条记录冷首屏中位数 2,952 ms，保留索引启动 779 ms，详情 p95 123 ms，翻页 p95 238 ms。 |
+| 跨端回归 | Linux amd64 Compose 验证从 alpha.14 升级，Edge 桌面及 390px 播放、字幕和路径选择，以及备份恢复、停机和回滚。 |
+
+当前机器可验证两个固定 NTFS 卷。物理拔盘、实际移动盘换盘符、exFAT 和可移动介质多分区待设备覆盖。
+
+## alpha.14
+
+2026-11-29。提交 `64e6747` 已通过容器和 Windows 回归并作为 GitHub 预发布版上线。本机从 alpha.13 直接升级到 alpha.15，alpha.14 用隔离环境验收。 [A14-01–06](ALPHA14-REQUIREMENTS.md) · [预发布](https://github.com/elk-alter/velvet/releases/tag/v0.1.0-alpha.14)
+
+| 范围 | 验收结果 |
+|---|---|
+| A14-01–03 | Docker Desktop 28.0.4、Compose 2.34、Linux amd64 下验证 UID 1000、持久数据、只读媒体、认证、操作令牌、目录边界、健康检查和正常退出。 |
+| A14-04–05 | Edge 桌面及 390px 验证认证后播放、Range、SRT 和服务端目录选择。从 alpha.13 数据升级，完成应用备份、恢复及旧版回滚，源视频与字幕哈希一致。 |
+| 源码包 | Windows Python 3.10.6 的 453 项回归通过。修正过一次播放路由的资源锁定顺序，最终包重新执行完整回归和 Compose 验收。 |
+| A14-06 | 待实际 NAS 及跨设备局域网验收。已验证范围为 Windows 上的 Linux amd64 容器与同机浏览器。 |
+
 ## alpha.13
 
 2026-11-23。候选提交 `4339a61` 已通过验收，同日发布 GitHub 预发布版并部署到 Windows 本机 8765。发布附件与本地验收源码包的 SHA-256 一致。 [alpha.13 需求](ALPHA13-REQUIREMENTS.md) · [GitHub 预发布](https://github.com/elk-alter/velvet/releases/tag/v0.1.0-alpha.13)
