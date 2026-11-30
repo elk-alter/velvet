@@ -6,6 +6,7 @@ import unittest
 import importlib.util
 import os
 import json
+from contextlib import contextmanager
 from unittest.mock import patch
 from pathlib import Path
 from . import ROOT
@@ -161,6 +162,37 @@ if __name__ == '__main__':
 
 
 class EngineResourceTests(unittest.TestCase):
+    def test_worker_remains_busy_until_the_final_queue_check_closes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            engine = Engine(temp, lambda: {})
+            checking_queue = threading.Event()
+            release_check = threading.Event()
+            connect = engine.connect
+            opened = 0
+
+            @contextmanager
+            def observe_connection():
+                nonlocal opened
+                with connect() as db:
+                    opened += 1
+                    if opened == 2:
+                        checking_queue.set()
+                        release_check.wait(5)
+                    yield db
+
+            with patch.object(engine, 'connect', observe_connection):
+                engine.worker_lock.acquire()
+                worker = threading.Thread(target=engine.work)
+                worker.start()
+                try:
+                    self.assertTrue(checking_queue.wait(5))
+                    self.assertTrue(engine.worker_lock.locked())
+                finally:
+                    release_check.set()
+                    worker.join(5)
+                self.assertFalse(worker.is_alive())
+                self.assertFalse(engine.worker_lock.locked())
+
     def test_paused_engine_does_not_claim_queued_work(self):
         with tempfile.TemporaryDirectory() as temp:
             engine=Engine(temp,lambda:{})

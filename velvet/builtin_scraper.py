@@ -168,10 +168,16 @@ class Engine:
             # Serialize releasing the worker lease with queue submission: no lost wakeup.
             with self.lock:
                 leases=getattr(self,'leases',None)
-                if leases:leases.release(self.resource_owner)
-                self.worker_lock.release()
-                with self.connect() as db:
-                    pending = db.execute("SELECT 1 FROM tasks WHERE status='queued'").fetchone()
+                pending = False
+                try:
+                    if not self.paused.is_set():
+                        with self.connect() as db:
+                            pending = db.execute("SELECT 1 FROM tasks WHERE status='queued'").fetchone()
+                finally:
+                    try:
+                        if leases:leases.release(self.resource_owner)
+                    finally:
+                        self.worker_lock.release()
                 if pending:
                     self.start()
 
