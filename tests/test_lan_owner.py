@@ -34,6 +34,8 @@ class LanOwnerTests(unittest.TestCase):
         self.addCleanup(fixtures.FeatureTests.tearDown, self)
         self.addCleanup(self.app.LAN.stop)
         self.local = self.app.LocalServer(('127.0.0.1', 0), self.app.Handler)
+        # Local POST handlers release their database lease after sending the response.
+        self.local.daemon_threads = False
         self.local_thread = Thread(target=self.local.serve_forever, daemon=True)
         self.local_thread.start()
         self.addCleanup(self.local.server_close)
