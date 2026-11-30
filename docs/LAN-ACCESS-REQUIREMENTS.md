@@ -32,7 +32,7 @@ Windows 管理入口将证书、服务器私钥和加盐口令校验信息保存
 
 局域网入口默认沿用本机端口。以 8765 为例，主机继续打开 `http://127.0.0.1:8765`，同网手机在浏览器打开主机显示的 `https://<主机局域网地址>:8765`。如设备上另有监听占用专用网卡的该端口，可在主机设置中填写其他端口。手机、平板和电脑均通过浏览器登录。
 
-影片详情里的「用手机播放器」提供 nPlayer、VLC 和复制播放地址。HTTPS 地址只允许发起设备读取当前版本或分段，最长有效两小时，原会话退出或主机关停后失效。播放器需允许访问本地网络并信任本次 HTTPS 证书。管理员可通过「在主机上播放」另行打开 Windows 的播放器。 [nPlayer 应用说明](https://apps.apple.com/us/app/nplayer/id1116905928) · [VLC 应用说明](https://images.videolan.org/vlc/download-ios.html)
+影片详情支持浏览器直接播放。「用手机播放器」提供 nPlayer、Infuse、VLC 和复制播放地址。Infuse 的第三方拉起接口要求 8.4.7 或更新版本。HTTPS 地址只允许发起设备读取当前版本或分段，最长有效两小时，原会话退出或主机关停后失效。播放器需允许访问本地网络并信任本次 HTTPS 证书。管理员可通过「在主机上播放」另行打开 Windows 的播放器。 [nPlayer 应用说明](https://apps.apple.com/us/app/nplayer/id1116905928) · [Infuse 接口](https://support.firecore.com/hc/en-us/articles/215090997-API-for-Third-Party-Apps-Services) · [VLC 应用说明](https://images.videolan.org/vlc/download-ios.html)
 
 - 用匿名会话和已失效会话直接请求详情、静态界面、缓存图片、字幕及任意 Range。用有效观看账号尝试请求另一库的媒体 ID、重用本机查询快照、读取管理会话信息和写入管理接口。撤销共享后再次检查列表、既有直链及进行中的播放。
 - 用 Windows 浏览器与独立手机分别验收地址打开、证书信任、登录、筛选、详情、播放、拖动、外挂字幕、窄屏和退出。通过双卷合成库核对排除目录、离线提示和同一片库的资料一致性。远程管理员另走通设置修改、整理审阅与执行、任务记录、备份恢复及安全停机。

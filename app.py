@@ -1081,11 +1081,11 @@ class Handler(BaseHTTPRequestHandler):
    self.wfile.write(chunk);remaining-=len(chunk)
  def send(self,data,kind='application/json',status=200):
   if not isinstance(data,bytes):data=json.dumps(data,ensure_ascii=False).encode()
-  if self.command=='HEAD':data=b''
   try:
    self.send_response(status);self.send_header('Content-Type',kind);self.send_header('Content-Length',str(len(data)));self.send_header('X-Content-Type-Options','nosniff')
    if NAS:self.send_header('Cache-Control','private, no-store')
-   self.end_headers();self.wfile.write(data)
+   self.end_headers()
+   if self.command!='HEAD':self.wfile.write(data)
   except (BrokenPipeError,ConnectionResetError,ConnectionAbortedError):self.close_connection=True
  def video(self,vid):
   with db() as c:r=c.execute('SELECT * FROM videos WHERE id=?',(int(vid),)).fetchone()

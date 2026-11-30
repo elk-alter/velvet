@@ -678,6 +678,7 @@ class LibraryQueryHTTPTests(unittest.TestCase):
     def test_cancelled_browser_connection_does_not_turn_into_second_error_response(self):
         for error in (BrokenPipeError,ConnectionResetError,ConnectionAbortedError):
             handler=object.__new__(self.app.Handler)
+            handler.command='GET'
             handler.send_response=lambda status:None;handler.send_header=lambda *args:None;handler.end_headers=lambda:None
             class Disconnected:
                 def write(self,data):raise error('synthetic disconnect')

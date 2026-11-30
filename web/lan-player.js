@@ -44,8 +44,10 @@ const LANPlayer = (() => {
      input.select();
     }
    };
+   const encoded = encodeURIComponent(url.href);
    actions.append(choice('在 nPlayer 播放', 'nplayer-' + url.href),
-    choice('在 VLC 播放', 'vlc-x-callback://x-callback-url/stream?url=' + encodeURIComponent(url.href)), copy);
+    choice('在 Infuse 播放', 'infuse://x-callback-url/play?url=' + encoded),
+    choice('在 VLC 播放', 'vlc-x-callback://x-callback-url/stream?url=' + encoded), copy);
    target.append(actions);
   } catch (error) {
    if (status.isConnected) status.textContent = error.message || '暂时无法生成播放地址';

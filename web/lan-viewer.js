@@ -133,12 +133,19 @@ function showRetry(target, message, retry) {
   target.append(button);
 }
 
-function showPlayerFallback(target, part) {
-  target.textContent = '浏览器无法播放此格式，可以用手机播放器直接串流。';
-  const button = node('button', '用手机播放器');
-  button.type = 'button';
-  button.onclick = () => LANPlayer.prepare(target, part.id);
-  target.append(button);
+function selectPlayback(part) {
+  playbackCleanup();
+  const methods = element('play-methods');
+  const browser = node('button', '浏览器播放');
+  const phone = node('button', '用手机播放器');
+  browser.type = phone.type = 'button';
+  browser.disabled = phone.disabled = part.missing;
+  browser.onclick = () => play(part);
+  phone.onclick = () => {
+    playbackCleanup();
+    LANPlayer.prepare(element('player'), part.id);
+  };
+  methods.replaceChildren(browser, phone);
 }
 
 function useSearch(value) {
@@ -158,6 +165,7 @@ async function openDetail(id) {
   element('detail').hidden = false;
   element('versions').replaceChildren();
   element('metadata').replaceChildren();
+  element('play-methods').replaceChildren();
   const heading = element('detail-title');
   const notice = element('detail-status');
   heading.textContent = '作品详情';
@@ -179,17 +187,18 @@ async function openDetail(id) {
       const group = node('div', '', 'chips');
       element('versions').append(node('h2', detail.versions.length > 1 ? `版本 ${index + 1}` : '播放文件'), group);
       for (const part of version.parts) {
-        const label = [version.parts.length > 1 ? `第 ${part.part || group.children.length + 1} 段` : '播放', part.resolution, part.missing ? '离线' : ''];
+        const label = [version.parts.length > 1 ? `第 ${part.part || group.children.length + 1} 段` : '选择此文件', part.resolution, part.missing ? '离线' : ''];
         const choice = node('button', label.filter(Boolean).join(' · '));
-        choice.setAttribute('aria-pressed', 'false');
+        choice.setAttribute('aria-pressed', String(part.id === detail.selected.id));
         choice.onclick = () => {
           for (const button of choices) button.setAttribute('aria-pressed', String(button === choice));
-          play(part);
+          selectPlayback(part);
         };
         choices.push(choice);
         group.append(choice);
       }
     }
+    selectPlayback(detail.selected);
   } catch (error) {
     if (!signal.aborted) showRetry(notice, error.message, () => openDetail(id));
   }
@@ -200,6 +209,7 @@ async function play(part) {
   state.player = new AbortController();
   const {signal} = state.player;
   const target = element('player');
+  const unsupported = () => { target.textContent = '浏览器无法播放此格式，可以用手机播放器直接串流。'; };
   target.textContent = '正在检查播放资源…';
   try {
     const info = await get('/api/playback-info?id=' + part.id, signal);
@@ -207,7 +217,7 @@ async function play(part) {
     if (info.state !== 'ready') throw new Error('视频当前离线或无法读取，请检查主机媒体库');
     const video = node('video');
     if (info.type && !video.canPlayType(info.type)) {
-      showPlayerFallback(target, part);
+      unsupported();
       return;
     }
     video.controls = true;
@@ -223,7 +233,7 @@ async function play(part) {
     }
     video.addEventListener('error', () => {
       if (signal.aborted) return;
-      if (video.error?.code === 3 || video.error?.code === 4) showPlayerFallback(target, part);
+      if (video.error?.code === 3 || video.error?.code === 4) unsupported();
       else showRetry(target, '暂时无法读取视频', () => play(part));
     });
     target.replaceChildren(video);
