@@ -29,9 +29,17 @@ def main():
         subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=blue:s=240x136:r=24',
                         '-t', '6', '-c:v', 'libx264', str(media)], check=True, timeout=20)
         info = media.stat()
+        legacy_folder = shared / 'Legacy'
+        legacy_folder.mkdir()
+        incompatible = legacy_folder / 'Legacy fixture.wmv'
+        subprocess.run(['ffmpeg', '-v', 'error', '-i', str(media), '-c:v', 'wmv2', '-an', str(incompatible)],
+                       check=True, timeout=20)
         with fixture.app.db() as connection:
-            connection.execute('INSERT INTO videos(path,title,size,mtime,duration) VALUES(?,?,?,?,?)',
-                               (str(media), 'Synthetic video', info.st_size, info.st_mtime, 6))
+            connection.execute('INSERT INTO videos(path,title,size,mtime,duration,code) VALUES(?,?,?,?,?,?)',
+                               (str(media), 'Synthetic video', info.st_size, info.st_mtime, 6, 'SYN-100'))
+            legacy = incompatible.stat()
+            connection.execute('INSERT INTO videos(path,title,size,mtime,duration,code) VALUES(?,?,?,?,?,?)',
+                               (str(incompatible), 'Legacy video', legacy.st_size, legacy.st_mtime, 6, 'SYN-200'))
         (shared / 'Fixture.srt').write_text('1\n00:00:00,000 --> 00:00:05,000\nSynthetic subtitle', encoding='utf-8')
         subprocess.run(['ffmpeg', '-v', 'error', '-i', str(media), '-frames:v', '1',
                         str(fixture.app.DATA / '1.jpg')], check=True, timeout=20)

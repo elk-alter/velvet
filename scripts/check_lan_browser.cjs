@@ -3,7 +3,8 @@ const {chromium} = require('playwright');
 
 (async () => {
   const channel = process.env.VELVET_BROWSER_CHANNEL;
-  const browser = await chromium.launch(channel ? {channel, headless:true} : {headless:true});
+  // Chromium's download process needs the exception for this disposable LAN certificate too.
+  const browser = await chromium.launch({channel, headless:true, args:['--ignore-certificate-errors']});
   try {
     const local = await browser.newPage();
     await local.goto(process.env.VELVET_TEST_LOCAL + '/?manage=lan');
@@ -30,11 +31,25 @@ const {chromium} = require('playwright');
     const login = page.waitForResponse(response => response.url().endsWith('/api/lan/session'));
     await page.getByRole('button',{name:'登录',exact:true}).click();
     assert.equal((await login).status(),303);
-    const card = page.locator('#grid .movieCard').first();
+    const card = page.locator('#grid .movieCard[data-video-id="1"]');
     await card.waitFor();
     await card.click();
     await page.locator('#detail button[onclick="internalPlay()"]').click();
     await page.waitForFunction(() => document.querySelector('#player').readyState >= 2);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.getElementById('detail').open);
+    await page.locator('#grid .movieCard[data-video-id="2"]').click();
+    await page.getByRole('button',{name:'在主机上播放',exact:true}).waitFor();
+    await page.getByRole('button',{name:'在主机打开目录',exact:true}).waitFor();
+    await page.locator('#detail button[onclick="internalPlay()"]').click();
+    await page.getByText('浏览器无法播放此格式。下载原文件后，可在此设备的播放器中打开。',{exact:true}).waitFor();
+    const downloadResponse = await page.request.get(process.env.VELVET_TEST_ADDRESS + '/media/2?download=1');
+    assert.equal(downloadResponse.status(),200);
+    assert.match(downloadResponse.headers()['content-disposition'],/^attachment;/);
+    const ownerDownload = page.waitForEvent('download');
+    await page.locator('#playbackRecovery button').click();
+    assert.equal(await (await ownerDownload).failure(),null);
+    assert.equal((await ownerDownload).suggestedFilename(),'Legacy fixture.wmv');
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.getElementById('detail').open);
     await page.locator('#navigationToggle').click();
@@ -74,12 +89,20 @@ const {chromium} = require('playwright');
     await page.locator('#items .card').waitFor();
     assert.equal(await page.locator('#player video').count(),0);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth),390);
+    await page.getByRole('searchbox').fill('Legacy');
+    await page.getByRole('button',{name:'搜索',exact:true}).click();
+    await page.locator('#items .card').filter({hasText:'Legacy video'}).click();
+    await page.locator('#versions button').click();
+    const viewerDownload = page.waitForEvent('download');
+    await page.getByRole('link',{name:'下载到此设备',exact:true}).click();
+    assert.equal((await viewerDownload).suggestedFilename(),'Legacy fixture.wmv');
+    assert.equal(await (await viewerDownload).failure(),null);
     await page.getByRole('button',{name:'退出',exact:true}).click();
     await page.getByRole('heading',{name:'登录 Velvet'}).waitFor();
     await local.getByRole('button',{name:'关闭访问'}).click();
     await local.getByRole('button',{name:'启用 HTTPS 访问'}).waitFor();
     await assert.rejects(page.request.get(process.env.VELVET_TEST_ADDRESS));
-    console.log('Verified local setup and closure, certificate & QR, 390 px admin workflow, scoped search, privacy, subtitle, playback and logout.');
+    console.log('Verified local setup and closure, certificate & QR, 390 px admin workflow, scoped search, privacy, subtitle, playback, WMV download and logout.');
   } finally {
     await browser.close();
   }

@@ -38,6 +38,7 @@ nav { justify-content: center; margin-top: 1.5rem; }
 .chips:empty { display: none; }
 .chips button { font-size: .9rem; }
 #player { margin-top: 1rem; }
+.download-link { display: table; color: var(--accent); padding: .65rem 0; }
 video { display: block; width: 100%; max-height: 65vh; background: #08080a; border-radius: .8rem; }
 .stills { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(10rem, 100%), 1fr)); gap: .5rem; margin-top: 1rem; }
 .stills img { width: 100%; border-radius: .55rem; }

@@ -3,6 +3,11 @@ let filmArtwork=[],artworkFilter='all',detailGeneration=0,artworkPollTimer,artwo
 const detailBody=detail.querySelector('.dialogBody');
 const originalFigure=$('coverPreview').parentElement;
 const playbackActions=detailBody.querySelector('.playback-actions');
+const playbackDownload=document.createElement('button');
+playbackDownload.type='button';playbackDownload.textContent='下载到此设备';playbackDownload.hidden=true;
+playbackDownload.onclick=()=>FilmPlayback.download();
+const hostPlayer=$('externalPlayback'),hostFolder=$('revealPlayback');
+hostPlayer.before(playbackDownload);
 const playbackHint=$('player').nextElementSibling;
 playbackHint.id='playbackFeedback';playbackHint.setAttribute('role','status');
 const hero=document.createElement('section');hero.className='filmHero';hero.innerHTML='<div class="filmPoster"></div><div class="filmSummary"><div id="filmSummary"></div></div>';
@@ -54,7 +59,10 @@ openVideo=async function(id,exact=false){if(window.serverBrowse)return serverBro
 function showMovieDetail(id,exact=false){
  FilmPlayback.reset();identificationRequest?.abort();identification.textContent='';previousOpenVideo(id,exact,false);clearTimeout(artworkPollTimer);artworkPollRounds=0;const generation=++detailGeneration;editor.open=false;saveButton.hidden=true;saveButton.disabled=false;playbackSection.hidden=true;artworkFilter='all';filmArtwork=[];
  const v=selected;
- const external=$("externalPlayback");if(external)external.hidden=Boolean(library.server_mode);
+ hostPlayer.hidden=hostFolder.hidden=Boolean(library.server_mode);
+ hostPlayer.textContent=library.lan_owner?'在主机上播放':'系统播放器';
+ hostFolder.textContent=library.lan_owner?'在主机打开目录':'打开所在目录';
+ playbackDownload.hidden=!library.lan_owner;playbackDownload.disabled=Boolean(v.missing);
  $('coverPreview').style.display='block';$('coverPreview').dataset.fallback='0';$('coverPreview').src='/thumb/'+v.id+'-poster.jpg';$('coverPreview').onerror=function(){if(this.dataset.fallback==='0'){this.dataset.fallback='1';this.src='/thumb/'+v.id+'-cover.jpg'}else this.style.display='none'};
  renderSelectedFilmSummary();
  $('shots').innerHTML='<div class="galleryEmpty">正在读取剧照与本地截图…</div>';$('filmGalleryStatus').textContent='正在加载';$('filmGalleryFilters').innerHTML='';

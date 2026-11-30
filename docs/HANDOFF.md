@@ -1,8 +1,8 @@
 # Velvet 开发接力
 
-2026-11-30 Beta.1 已接入 Windows 安装、数据副本升级与回滚、备份维护、局域网完整管理和只读观看权限。隔离 Windows Edge 已跑通两类账号及播放流程，合成数据完成 Alpha.16 升级回滚、完整备份恢复和异常退出复测。Windows 重启后可恢复同一局域网证书，旧会话失效。实体设备连接、浏览器信任和 24 小时候选长稳是发布前待核验项。长稳采样由 `scripts/soak_beta.py` 执行并记录版本、提交、请求结果和用时。 [局域网需求](LAN-ACCESS-REQUIREMENTS.md) · [交付台账](DELIVERY-STATUS.md)
+2026-11-30 Beta.1 已接入 Windows 安装、数据副本升级与回滚、备份维护、局域网完整管理和只读观看权限。隔离 Windows Edge 跑通两种账号、字幕以及不兼容格式的下载回退，用户实测 iPhone Safari 可用管理员账号登录并播放现有片库。手机端下载回退、最终候选 CI 和 24 小时长稳按实际结果记录。长稳采样由 `scripts/soak_beta.py` 执行并记录版本、提交、请求结果和用时。 [局域网需求](LAN-ACCESS-REQUIREMENTS.md) · [交付台账](DELIVERY-STATUS.md)
 
-本机 8765 运行已预发布的 alpha.16，保留 2,048 条视频索引和升级前备份。接力重点是 A14-06 的实际 NAS 安装、升级、恢复和局域网跨设备验证，以及可移动介质覆盖。获得设备后分别记录平台、介质和实际结果。多盘盘点批次使用 `inventory_scan_batches`，文件整理继续通过既有计划审批与对账。 [交付台账](DELIVERY-STATUS.md) · [路线图](ROADMAP.md)
+本机 8765 已升级到 beta.1 候选，保留视频索引和升级前数据副本。实体 NAS 的安装、升级、恢复和可移动介质覆盖后续按设备记录。多盘盘点批次使用 `inventory_scan_batches`，文件整理继续通过既有计划审批与对账。 [交付台账](DELIVERY-STATUS.md) · [路线图](ROADMAP.md)
 
 2026-11-29 完成产品审查和 Alpha 停机修补。alpha.16 已覆盖当前进程的轮询释放失败，后续由 B1-03 服务和任务恢复验证异常退出、资源不足等故障，B1-05 把发行校验纳入 CI，再推进升级、安装和备份入口。 [产品审查](POST-ALPHA-AUDIT.md) · [Alpha 到稳定版计划](POST-ALPHA-PLAN.md)
 

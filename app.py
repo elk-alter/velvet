@@ -1043,7 +1043,7 @@ class Handler(BaseHTTPRequestHandler):
    return True
   self.send({},status=404);return False
  def do_GET(self):
-  path=urlparse(self.path).path
+  parsed=urlparse(self.path);path=parsed.path
   if self.lan_sessions() is not None and path=='/lan-login':
    if self.headers.get('Host')!=self.server.host:return self.send({},status=403)
    return self.lan_login()
@@ -1232,6 +1232,9 @@ class Handler(BaseHTTPRequestHandler):
      return self.send(read_subtitle(track,kind),'text/vtt; charset=utf-8')
    if path.startswith('/media/'):
     ident=path.rsplit('/',1)[-1]
+    download=parse_qs(parsed.query,max_num_fields=12).get('download')==['1']
+    stream_session=self.server.viewer_sessions if viewer else self.lan_sessions() if download else None
+    cookie=self.headers.get('Cookie')
     with LEASES.hold('playback',resources=video_resources(db,[ident])):
      if viewer:
       p=VIEWER.source(VIEWER.asset(self.server.viewer_roots,int(ident)))
@@ -1242,6 +1245,8 @@ class Handler(BaseHTTPRequestHandler):
        try:p=server_media_location(p,MEDIA_ROOT)
        except ValueError:return self.send({},status=404)
        if not p.is_file() or not LIBRARIES.filter_rows([row]):return self.send({},status=404)
+      elif download and (not p.is_file() or not LIBRARIES.filter_rows([row])):
+       return self.send({},status=404)
      size=p.stat().st_size
      start,end=0,size-1;header=self.headers.get('Range')
      if header:
@@ -1251,14 +1256,20 @@ class Handler(BaseHTTPRequestHandler):
       else:start=int(m[1]);end=min(end,int(m[2])) if m[2] else end
       if start>end or start>=size:
        self.send_response(416);self.send_header('Content-Range',f'bytes */{size}');self.end_headers();return
-     self.send_response(206 if header else 200);self.send_header('Content-Type',mimetypes.guess_type(p.name)[0] or 'application/octet-stream');self.send_header('Accept-Ranges','bytes');self.send_header('Content-Length',str(end-start+1))
+     kind=(None if download else mimetypes.guess_type(p.name)[0]) or 'application/octet-stream'
+     self.send_response(206 if header else 200);self.send_header('Content-Type',kind);self.send_header('Accept-Ranges','bytes');self.send_header('Content-Length',str(end-start+1))
+     if download:
+      suffix=p.suffix if re.fullmatch(r'\.[a-zA-Z0-9]{1,10}',p.suffix) else ''
+      disposition=f"attachment; filename=\"video{suffix}\"; filename*=UTF-8''{quote(p.name,safe='')}"
+      self.send_header('Content-Disposition',disposition)
+      self.send_header('X-Content-Type-Options','nosniff')
      if NAS:self.send_header('Cache-Control','private, no-store')
      if header:self.send_header('Content-Range',f'bytes {start}-{end}/{size}')
      self.end_headers()
      with p.open('rb') as f:
       f.seek(start);remaining=end-start+1
       while remaining:
-       if viewer and not self.server.viewer_sessions.authenticated(self.headers.get('Cookie')):break
+       if stream_session and not stream_session.authenticated(cookie):break
        chunk=f.read(min(262144,remaining))
        if not chunk:break
        self.wfile.write(chunk);remaining-=len(chunk)

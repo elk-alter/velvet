@@ -10,7 +10,7 @@ from pathlib import Path
 from threading import Thread
 import unittest
 from unittest.mock import patch
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from . import test_features as fixtures
 
@@ -106,10 +106,13 @@ class LanOwnerTests(unittest.TestCase):
         self.assertEqual([part['id'] for version in detail['versions'] for part in version['parts']], [shared])
         self.assertNotIn(str(self.root), str(detail))
         self.assertEqual(self.request(f'/media/{shared}', headers={**cookie, 'Range': 'bytes=2-5'})[2], b'2345')
+        status, headers, body = self.request(f'/media/{shared}?download=1', headers={**cookie, 'Range': 'bytes=2-5'})
+        self.assertEqual((status, headers['Content-Range'], body), (206, 'bytes 2-5/10', b'2345'))
+        self.assertTrue(headers['Content-Disposition'].startswith('attachment;'))
         self.assertEqual(self.request(f'/thumb/{shared}-poster.jpg', headers=cookie)[2], b'open')
         self.assertIn(b'Fixture subtitle', self.request(f'/api/playback-subtitle?id={shared}&track=srt', headers=cookie)[2])
         for ident in (private, excluded):
-            for route in (f'/media/{ident}', f'/thumb/{ident}.jpg', f'/api/video-artwork/{ident}',
+            for route in (f'/media/{ident}', f'/media/{ident}?download=1', f'/thumb/{ident}.jpg', f'/api/video-artwork/{ident}',
                           f'/api/viewer/detail/{ident}', f'/api/playback-info?id={ident}', f'/api/playback-subtitle?id={ident}&track=srt'):
                 self.assertEqual(self.request(route, headers={**cookie, 'Range': 'bytes=0-1'})[0], 404, route)
         for route in ('/api/context', '/api/actors', '/api/library/query', '/api/backups', '/workflow.js'):
@@ -125,6 +128,7 @@ class LanOwnerTests(unittest.TestCase):
         self.assertEqual(self.request(f'/media/{shared}', headers=cookie)[0], 200)
         self.assertEqual(self.request('/api/lan/logout', '', headers=cookie)[0], 303)
         self.assertEqual(self.request(f'/media/{shared}', headers=cookie)[0], 401)
+        self.assertEqual(self.request(f'/media/{shared}?download=1', headers=cookie)[0], 401)
 
     def test_owner_can_browse_existing_library_play_and_manage_from_same_instance(self):
         vid = fixtures.FeatureTests.add(self, 'fixture.mp4', b'0123456789', 'SYN-001')
@@ -149,6 +153,19 @@ class LanOwnerTests(unittest.TestCase):
         detail = json.loads(self.request(f'/api/library/detail?id={vid}', remote=False)[2])
         self.assertEqual(detail['detail']['selected']['favorite'], 1)
         self.assertEqual(self.request('/api/backup', '{}', headers=mutation)[0], 200)
+
+    def test_owner_download_preserves_filename_and_rejects_anonymous_requests(self):
+        filename = '合成 样片.wmv'
+        video = fixtures.FeatureTests.add(self, filename, b'fixture-original', 'SYN-001')
+        route = f'/media/{video}?download=1'
+        self.assertEqual(self.request(route)[0], 401)
+        cookie = self.sign_in()
+        status, headers, body = self.request(route, headers=cookie)
+        self.assertEqual((status, body), (200, b'fixture-original'))
+        self.assertEqual(headers['Content-Type'], 'application/octet-stream')
+        self.assertEqual(headers['Content-Disposition'],
+                         'attachment; filename="video.wmv"; filename*=UTF-8\'\'' + quote(filename, safe=''))
+        self.assertNotIn('Content-Disposition', self.request(f'/media/{video}', headers=cookie)[1])
 
     def test_logouts_and_listener_restart_revoke_remote_sessions(self):
         bad_origin = {'Origin': 'https://foreign.example', 'Content-Type': 'application/x-www-form-urlencoded'}
