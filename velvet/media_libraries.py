@@ -40,10 +40,10 @@ class MediaLibraries:
             return True, set()
         if not c.execute('SELECT 1 FROM organization_jobs LIMIT 1').fetchone():
             return True, set()
-        paths = c.execute('''SELECT v.path FROM videos v
-            JOIN media_assets a ON a.video_id=v.id
-            JOIN media_locations l ON l.asset_id=a.id AND l.path=v.path AND l.preferred=1
-            JOIN organization_jobs j ON j.id=l.origin_task''')
+        paths = c.execute('''SELECT v.path FROM media_locations l
+            JOIN media_assets a ON a.id=l.asset_id
+            JOIN videos v ON v.id=a.video_id AND v.path=l.path
+            WHERE l.preferred=1 AND l.origin_task IN (SELECT id FROM organization_jobs)''')
         return True, {r[0] for r in paths}
 
     def remove(self, path):
@@ -179,8 +179,7 @@ class MediaLibraries:
 
     def filter_rows(self, rows):
         policies=self.policies();excluded=self.exclusions()
-        with self.db() as c:
-            enforced, organized = self.membership(c)
+        scope = None
         result=[]
         for row in rows:
             path=canonical(row['path'])
@@ -188,8 +187,14 @@ class MediaLibraries:
             if any(path.is_relative_to(canonical(root)) for root in excluded):continue
             owner=self.owner(path,policies)
             policy=next((p for p in policies if p['path']==owner),None)
-            if enforced and not policy and row['path'] not in organized:continue
-            if policy and not self.included(path,policy,row.get('size',0) or 0):continue
+            if policy:
+                if not self.included(path,policy,row.get('size',0) or 0):continue
+            else:
+                if scope is None:
+                    with self.db() as c:
+                        scope = self.membership(c)
+                enforced, organized = scope
+                if enforced and row['path'] not in organized:continue
             result.append(row)
         return result
 

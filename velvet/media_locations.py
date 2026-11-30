@@ -46,6 +46,7 @@ class MediaLocations:
             c.execute("CREATE TRIGGER media_asset_detach AFTER DELETE ON videos BEGIN UPDATE media_locations SET device_token='detached:'||asset_id||':'||device_token,preferred=0 WHERE asset_id IN (SELECT id FROM media_assets WHERE video_id=OLD.id); UPDATE media_assets SET video_id=NULL WHERE video_id=OLD.id; END")
             c.execute('CREATE INDEX IF NOT EXISTS media_locations_asset ON media_locations(asset_id)')
             c.execute('CREATE INDEX IF NOT EXISTS media_locations_path ON media_locations(path)')
+            c.execute('CREATE INDEX IF NOT EXISTS media_preferred_origin ON media_locations(origin_task) WHERE preferred=1')
             c.execute('CREATE TABLE IF NOT EXISTS raw_media_assets(asset_id TEXT PRIMARY KEY,metadata TEXT)')
             c.execute('CREATE TABLE IF NOT EXISTS media_move_bindings(task_id TEXT,source_path TEXT,location_id TEXT,PRIMARY KEY(task_id,source_path))')
             c.execute('CREATE UNIQUE INDEX IF NOT EXISTS media_one_preferred ON media_locations(asset_id) WHERE preferred=1')

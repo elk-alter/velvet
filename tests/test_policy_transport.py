@@ -4,6 +4,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from velvet.media_libraries import MediaLibraries
 from velvet.library_transport import pack_library
 
@@ -46,10 +47,16 @@ class PolicyTransportTests(unittest.TestCase):
     def test_pattern_and_minimum_size_share_visibility_contract(self):
         self.libraries.save({'path':str(self.media),'exclude_patterns':['skip.*'],'min_size':10})
         self.assertEqual([r['id'] for r in self.libraries.filter_rows(self.rows())],[1,2])
+
         self.libraries.exclude(str(self.media/'Set'))
         self.assertEqual([r['id'] for r in self.libraries.filter_rows(self.rows())],[2])
         self.libraries.exclude(str(self.media/'Set'),False)
         self.assertEqual([r['id'] for r in self.libraries.filter_rows(self.rows())],[1,2])
+
+    def test_registered_rows_do_not_resolve_organized_membership(self):
+        self.libraries.save({'path':str(self.media),'exclude_patterns':['skip.*'],'min_size':10})
+        with patch.object(self.libraries, 'membership', side_effect=AssertionError('Unexpected organized lookup')):
+            self.assertEqual([row['id'] for row in self.libraries.filter_rows(self.rows())], [1, 2])
 
     def test_wire_references_are_lossless_and_leave_source_untouched(self):
         video={'id':1,'path':'Example/a.mp4','title':'Example','height':1080,'duration':10}
