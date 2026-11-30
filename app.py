@@ -9,7 +9,7 @@ from http.server import ThreadingHTTPServer,BaseHTTPRequestHandler
 from velvet.media_naming import fallback_title, generic_name
 from velvet.local_media_access import (directory_roots,directory_page,local_directory,playback_info,subtitle_files,read_subtitle,
                                 server_media_location,server_media_status)
-from velvet.runtime_config import load_runtime, diagnostics
+from velvet.runtime_config import diagnostics, interactive_catalog_thread, load_runtime
 from velvet.lan_runtime import LanRuntime
 from velvet.lan_viewer import ViewerCatalog
 RUNTIME=load_runtime(sys.argv[1:] if __name__=='__main__' else ())
@@ -1216,8 +1216,11 @@ class Handler(BaseHTTPRequestHandler):
    if path=='/api/library/facets':
     query=parse_qs(urlparse(self.path).query);return self.send(BROWSE.facets(query.get('kind',['tags'])[0],query.get('q',[''])[0]))
    if path=='/api/library/random':return self.send(BROWSE.random(parse_qs(urlparse(self.path).query).get('snapshot',[''])[0]))
-   if path=='/api/library/query':return self.send(BROWSE.query({key:values[0] for key,values in parse_qs(urlparse(self.path).query).items()}))
-   if path=='/api/library/detail':return self.send(MOVIE_DETAILS.query({key:values[0] for key,values in parse_qs(urlparse(self.path).query).items()}))
+   if path in ('/api/library/query','/api/library/detail'):
+    query=BROWSE.query if path=='/api/library/query' else MOVIE_DETAILS.query
+    with interactive_catalog_thread():
+     result=query({key:values[0] for key,values in parse_qs(parsed.query).items()})
+    return self.send(result)
    if path=='/api/library/movie':
     query=parse_qs(urlparse(self.path).query);ident=query.get('id',['0'])[0]
     movie=MOVIE_DETAILS.for_edit(ident,query['max_files'][0]) if 'max_files' in query else BROWSE.movie(ident);videos=[part for version in movie['_versions'] for part in version['_parts']]

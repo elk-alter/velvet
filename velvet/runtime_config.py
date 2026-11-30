@@ -1,8 +1,9 @@
-"""Side-effect-free runtime configuration and privacy-safe diagnostics."""
+"""Runtime configuration, request scheduling, and privacy-safe diagnostics."""
 import argparse
 import ipaddress
 import os
 import sys
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 
@@ -45,3 +46,37 @@ def diagnostics(version, runtime, binary, states):
             'platform': sys.platform, 'port': runtime.port,
             'tools': {name: bool(binary(name)) for name in ('ffmpeg', 'ffprobe')},
             'tasks': {name: {'running': bool(state.get('running'))} for name, state in states.items()}}
+
+
+@contextmanager
+def interactive_catalog_thread():
+    """Request standard high performance for a Windows browser's catalog query."""
+    if os.name != 'nt':
+        yield
+        return
+
+    from ctypes import WinDLL, byref, c_int, c_void_p, sizeof
+    from ctypes.wintypes import BOOL, DWORD, HANDLE, ULONG
+
+    try:
+        kernel = WinDLL('kernel32')
+        current_thread = kernel.GetCurrentThread
+        current_thread.restype = HANDLE
+        set_information = kernel.SetThreadInformation
+        set_information.argtypes = [HANDLE, c_int, c_void_p, DWORD]
+        set_information.restype = BOOL
+    except (AttributeError, OSError):
+        yield
+        return
+
+    thread_power_throttling = 3
+    # THREAD_POWER_THROTTLING_STATE: version, execution-speed control, state.
+    policy = (ULONG * 3)(1, 1, 0)
+    thread = current_thread()
+    applied = set_information(thread, thread_power_throttling, byref(policy), sizeof(policy))
+    try:
+        yield
+    finally:
+        if applied:
+            policy[1] = 0
+            set_information(thread, thread_power_throttling, byref(policy), sizeof(policy))

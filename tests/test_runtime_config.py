@@ -9,13 +9,31 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 from . import ROOT
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
-from velvet.runtime_config import load_runtime, diagnostics
+from velvet.runtime_config import diagnostics, interactive_catalog_thread, load_runtime
 
 
 class RuntimeConfigTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == 'nt', 'Requires the Windows thread policy API')
+    def test_catalog_thread_restores_automatic_policy_after_error(self):
+        windows_api = Mock()
+        changes = []
+
+        def capture_policy(thread, info_class, state, size):
+            changes.append(tuple(state._obj))
+            return True
+
+        windows_api.SetThreadInformation.side_effect = capture_policy
+        with patch('ctypes.WinDLL', return_value=windows_api):
+            with self.assertRaisesRegex(RuntimeError, 'synthetic query error'):
+                with interactive_catalog_thread():
+                    self.assertEqual(changes, [(1, 1, 0)])
+                    raise RuntimeError('synthetic query error')
+        self.assertEqual(changes, [(1, 1, 0), (1, 0, 0)])
+
     def test_precedence_and_host_validation(self):
         cfg = load_runtime(['--port', '18766', '--no-browser'], {'VELVET_PORT': '18765'})
         self.assertEqual(cfg.port, 18766)
