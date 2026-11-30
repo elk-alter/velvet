@@ -18,6 +18,7 @@ WEB=ROOT/'web'
 APP_VERSION=(ROOT/'VERSION').read_text('utf-8-sig').strip()
 UI_ASSETS={
  '/workflow.js':('workflow.js','text/javascript'),
+ '/lan-player.js':('lan-player.js','text/javascript'),
  '/velvet.css':('velvet.css','text/css'),
  '/':('index.html','text/html'),
  '/catalog_tools.js':('catalog_tools.js','text/javascript'),
@@ -36,6 +37,7 @@ UI_ASSETS={
 }
 VIEWER_ASSETS={
  '/':('lan-viewer.html','text/html'),
+ '/lan-player.js':('lan-player.js','text/javascript'),
  '/lan-viewer.js':('lan-viewer.js','text/javascript'),
  '/lan-viewer.css':('lan-viewer.css','text/css'),
 }
@@ -824,7 +826,10 @@ def amane_watcher():
    poll_scrapes(reconcile=True)
   except Exception as e:AMANE_STATUS.update(connected=False,message=str(e)[:200])
   # A blocked metadata poll must not stall independent file-review/cache queues.
-  if not REVIEW.cancel.is_set():REVIEW.resume()
+  try:
+   if not REVIEW.cancel.is_set():REVIEW.resume()
+  except sqlite3.OperationalError:
+   STATUS['message']='文件检查暂时无法访问数据库，将稍后重试'
   for engine in BUILTIN_ENGINES.values():engine.start()
   if time.time()-last>=60 and not AMANE_LOCK.locked():
    threading.Thread(target=background_sync,daemon=True).start();last=time.time()
@@ -993,9 +998,90 @@ class Handler(BaseHTTPRequestHandler):
   if path=='/api/lan/logout':
    self.server.revoke(self.headers.get('Cookie'));self.lan_redirect('/lan-login',sessions.cookie())
    return False
+  if path=='/api/lan/player':
+   if self.authorize():self.lan_player_link()
+   else:self.finish_rejected_post()
+   return False
   return True
+ def player_source(self,ident,role):
+  if role=='viewer':return VIEWER.source(VIEWER.asset(self.server.viewer_roots,ident))
+  with db() as c:row=c.execute('SELECT * FROM videos WHERE id=?',(ident,)).fetchone()
+  if row and not row['missing'] and LIBRARIES.filter_rows([dict(row)]):
+   return Path(row['path'])
+ def player_stamp(self,path,details):
+  return (str(path),details.st_dev,details.st_ino,details.st_size,details.st_mtime_ns)
+ def lan_player_link(self):
+  try:
+   length=int(self.headers.get('Content-Length','0'))
+   if not 1<=length<=1024 or self.headers.get_content_type()!='application/json':raise ValueError()
+   body=json.loads(self.rfile.read(length))
+   ident=body.get('id') if isinstance(body,dict) else None
+   if type(ident) is not int or not 0<ident<2**63:raise ValueError()
+  except (UnicodeError,ValueError):
+   self.send({'error':'播放请求无效'},status=400);self.finish_rejected_post();return
+  if SHUTTING_DOWN.is_set():return self.send({'error':'服务正在停止，请稍后再试'},status=409)
+  try:
+   source=self.player_source(ident,self.lan_role)
+   if not source or not source.is_file():return self.send({'error':'此文件已离线或不在访问范围内'},status=404)
+   stamp=self.player_stamp(source,source.stat())
+  except OSError:return self.send({'error':'暂时无法读取视频'},status=404)
+  sessions=self.server.viewer_sessions if self.lan_role=='viewer' else self.lan_sessions()
+  key=sessions.issue_player_ticket(self.headers.get('Cookie'),self.client_address[0],ident,stamp)
+  if not key:return self.send({'error':'登录已过期'},status=401)
+  extension=source.suffix.lower() if re.fullmatch(r'\.[a-zA-Z0-9]{1,12}',source.suffix) else '.bin'
+  self.send({'url':f'{self.server.origin}/stream/{ident}{extension}?key={key}'})
+ def lan_player_stream(self,parsed):
+  if self.lan_sessions() is None:return self.send({},status=404)
+  if self.headers.get('Host')!=self.server.host:return self.send({},status=403)
+  match=re.fullmatch(r'/stream/([1-9][0-9]{0,18})\.[a-z0-9]{1,12}',parsed.path)
+  key_match=re.fullmatch(r'key=([A-Za-z0-9_-]{43})',parsed.query)
+  if not match or not key_match or int(match[1])>=2**63:return self.send({},status=404)
+  ident=int(match[1]);key=key_match[1];peer=self.client_address[0]
+  for role,sessions in (('owner',self.lan_sessions()),('viewer',self.server.viewer_sessions)):
+   ticket=sessions.player_ticket(key,peer,ident) if sessions else None
+   if ticket:break
+  else:return self.send({},status=401)
+  try:
+   with LEASES.hold('playback',resources=video_resources(db,[ident])):
+    source=self.player_source(ident,role)
+    if not source or not source.is_file():return self.send({},status=404)
+    with source.open('rb') as stream:
+     details=os.fstat(stream.fileno())
+     if self.player_stamp(source,details)!=ticket.source:return self.send({},status=404)
+     active=lambda: bool(sessions.player_ticket(key,peer,ident))
+     if not active():return self.send({},status=401)
+     return self.send_video(source,stream,details.st_size,active)
+  except (BrokenPipeError,ConnectionResetError):return
+  except ResourceBusy:return self.send({},status=409)
+  except (OSError,ValueError):return self.send({},status=404)
+ def do_HEAD(self):
+  parsed=urlparse(self.path)
+  if parsed.path.startswith('/stream/'):return self.lan_player_stream(parsed)
+  self.send_error(501)
+ def send_video(self,path,stream,size,active=lambda:True):
+  start,end=0,size-1;header=self.headers.get('Range')
+  if header:
+   m=re.fullmatch(r'bytes=(\d*)-(\d*)',header)
+   if not m or not any(m.groups()):return self.send({},status=416)
+   if not m[1]:start=max(0,size-int(m[2]))
+   else:start=int(m[1]);end=min(end,int(m[2])) if m[2] else end
+   if start>end or start>=size:
+    self.send_response(416);self.send_header('Content-Range',f'bytes */{size}');self.end_headers();return
+  self.send_response(206 if header else 200)
+  self.send_header('Content-Type',mimetypes.guess_type(path.name)[0] or 'application/octet-stream')
+  self.send_header('Accept-Ranges','bytes');self.send_header('Content-Length',str(end-start+1))
+  if NAS:self.send_header('Cache-Control','private, no-store')
+  if header:self.send_header('Content-Range',f'bytes {start}-{end}/{size}')
+  self.end_headers()
+  if self.command=='HEAD':return
+  stream.seek(start);remaining=end-start+1
+  while remaining and active():
+   chunk=stream.read(min(262144,remaining))
+   if not chunk:break
+   self.wfile.write(chunk);remaining-=len(chunk)
  def send(self,data,kind='application/json',status=200):
   if not isinstance(data,bytes):data=json.dumps(data,ensure_ascii=False).encode()
+  if self.command=='HEAD':data=b''
   try:
    self.send_response(status);self.send_header('Content-Type',kind);self.send_header('Content-Length',str(len(data)));self.send_header('X-Content-Type-Options','nosniff')
    if NAS:self.send_header('Cache-Control','private, no-store')
@@ -1044,6 +1130,7 @@ class Handler(BaseHTTPRequestHandler):
   self.send({},status=404);return False
  def do_GET(self):
   parsed=urlparse(self.path);path=parsed.path
+  if path.startswith('/stream/'):return self.lan_player_stream(parsed)
   if self.lan_sessions() is not None and path=='/lan-login':
    if self.headers.get('Host')!=self.server.host:return self.send({},status=403)
    return self.lan_login()
@@ -1232,9 +1319,6 @@ class Handler(BaseHTTPRequestHandler):
      return self.send(read_subtitle(track,kind),'text/vtt; charset=utf-8')
    if path.startswith('/media/'):
     ident=path.rsplit('/',1)[-1]
-    download=parse_qs(parsed.query,max_num_fields=12).get('download')==['1']
-    stream_session=self.server.viewer_sessions if viewer else self.lan_sessions() if download else None
-    cookie=self.headers.get('Cookie')
     with LEASES.hold('playback',resources=video_resources(db,[ident])):
      if viewer:
       p=VIEWER.source(VIEWER.asset(self.server.viewer_roots,int(ident)))
@@ -1245,34 +1329,10 @@ class Handler(BaseHTTPRequestHandler):
        try:p=server_media_location(p,MEDIA_ROOT)
        except ValueError:return self.send({},status=404)
        if not p.is_file() or not LIBRARIES.filter_rows([row]):return self.send({},status=404)
-      elif download and (not p.is_file() or not LIBRARIES.filter_rows([row])):
-       return self.send({},status=404)
-     size=p.stat().st_size
-     start,end=0,size-1;header=self.headers.get('Range')
-     if header:
-      m=re.fullmatch(r'bytes=(\d*)-(\d*)',header)
-      if not m or not any(m.groups()):return self.send({},status=416)
-      if not m[1]:start=max(0,size-int(m[2]))
-      else:start=int(m[1]);end=min(end,int(m[2])) if m[2] else end
-      if start>end or start>=size:
-       self.send_response(416);self.send_header('Content-Range',f'bytes */{size}');self.end_headers();return
-     kind=(None if download else mimetypes.guess_type(p.name)[0]) or 'application/octet-stream'
-     self.send_response(206 if header else 200);self.send_header('Content-Type',kind);self.send_header('Accept-Ranges','bytes');self.send_header('Content-Length',str(end-start+1))
-     if download:
-      suffix=p.suffix if re.fullmatch(r'\.[a-zA-Z0-9]{1,10}',p.suffix) else ''
-      disposition=f"attachment; filename=\"video{suffix}\"; filename*=UTF-8''{quote(p.name,safe='')}"
-      self.send_header('Content-Disposition',disposition)
-      self.send_header('X-Content-Type-Options','nosniff')
-     if NAS:self.send_header('Cache-Control','private, no-store')
-     if header:self.send_header('Content-Range',f'bytes {start}-{end}/{size}')
-     self.end_headers()
      with p.open('rb') as f:
-      f.seek(start);remaining=end-start+1
-      while remaining:
-       if stream_session and not stream_session.authenticated(cookie):break
-       chunk=f.read(min(262144,remaining))
-       if not chunk:break
-       self.wfile.write(chunk);remaining-=len(chunk)
+      cookie=self.headers.get('Cookie')
+      active=lambda: not viewer or self.server.viewer_sessions.authenticated(cookie)
+      return self.send_video(p,f,os.fstat(f.fileno()).st_size,active)
      return
    return self.send({},status=404)
   except (BrokenPipeError,ConnectionResetError):pass
@@ -1915,6 +1975,7 @@ def stopping_blockers(own_posts=0):
   if not SHUTTING_DOWN.is_set():return ['not_draining']
   # The poll worker cannot hold this process-owned lease while the lock is ours.
   LEASES.release(POLL_OWNER)
+  REVIEW.retry_idle_releases()
   kinds={row['kind'] for row in LEASES.active()}-{'organize-reconcile'}
   supported={'playback','scan','backup','restore','review','inventory','scrape-poll','organize'}
   return sorted((kinds & supported)|({'resource'} if kinds-supported else set()))

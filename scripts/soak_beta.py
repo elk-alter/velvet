@@ -1,4 +1,4 @@
-"""Collect timed health, catalog, details, playback and download probes."""
+"""Collect timed health, catalog, details and Range probes against synthetic data."""
 
 import argparse
 import json
@@ -41,7 +41,7 @@ def collect(output, port, seconds, period, films):
     version = (ROOT / 'VERSION').read_text('utf-8-sig').strip()
     commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     paths = {'health': '/api/health', 'catalog': '/api/library/query?collections=off',
-             'details': '/api/library/detail?id=1', 'range': '/media/1', 'download': '/media/1?download=1'}
+             'details': '/api/library/detail?id=1', 'range': '/media/1'}
     counts = {name: {'pass': 0, 'fail': 0} for name in paths}
     with (output / 'stdout.log').open('w') as stdout, (output / 'stderr.log').open('w') as stderr:
         process = subprocess.Popen([sys.executable, str(ROOT / 'app.py'), '--no-browser', '--port', str(port)],
@@ -66,13 +66,10 @@ def collect(output, port, seconds, period, films):
                     for name, path in paths.items():
                         tick, error = time.monotonic(), ''
                         try:
-                            partial = name in ('range', 'download')
-                            request = Request(base + path, headers={'Range': 'bytes=0-511'} if partial else {})
+                            request = Request(base + path, headers={'Range': 'bytes=0-511'} if name == 'range' else {})
                             with LOCAL_HTTP.open(request, timeout=10) as response:
-                                if partial:
+                                if name == 'range':
                                     assert response.status == 206 and len(response.read()) == 512
-                                    if name == 'download':
-                                        assert response.headers.get('Content-Disposition', '').startswith('attachment;')
                                 else:
                                     result = json.load(response)
                                     assert {'health': 'ok', 'catalog': 'items', 'details': 'detail'}[name] in result

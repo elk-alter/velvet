@@ -3,8 +3,7 @@ const {chromium} = require('playwright');
 
 (async () => {
   const channel = process.env.VELVET_BROWSER_CHANNEL;
-  // Chromium's download process needs the exception for this disposable LAN certificate too.
-  const browser = await chromium.launch({channel, headless:true, args:['--ignore-certificate-errors']});
+  const browser = await chromium.launch(channel ? {channel, headless:true} : {headless:true});
   try {
     const local = await browser.newPage();
     await local.goto(process.env.VELVET_TEST_LOCAL + '/?manage=lan');
@@ -42,14 +41,15 @@ const {chromium} = require('playwright');
     await page.getByRole('button',{name:'在主机上播放',exact:true}).waitFor();
     await page.getByRole('button',{name:'在主机打开目录',exact:true}).waitFor();
     await page.locator('#detail button[onclick="internalPlay()"]').click();
-    await page.getByText('浏览器无法播放此格式。下载原文件后，可在此设备的播放器中打开。',{exact:true}).waitFor();
-    const downloadResponse = await page.request.get(process.env.VELVET_TEST_ADDRESS + '/media/2?download=1');
-    assert.equal(downloadResponse.status(),200);
-    assert.match(downloadResponse.headers()['content-disposition'],/^attachment;/);
-    const ownerDownload = page.waitForEvent('download');
+    await page.getByText('浏览器无法播放此格式，可以用手机播放器直接串流。',{exact:true}).waitFor();
     await page.locator('#playbackRecovery button').click();
-    assert.equal(await (await ownerDownload).failure(),null);
-    assert.equal((await ownerDownload).suggestedFilename(),'Legacy fixture.wmv');
+    const nplayer = await page.getByRole('link',{name:'在 nPlayer 播放'}).getAttribute('href');
+    const vlc = new URL(await page.getByRole('link',{name:'在 VLC 播放'}).getAttribute('href'));
+    assert.match(nplayer,/^nplayer-https:\/\/127\.0\.0\.1:\d+\/stream\/2\.wmv\?key=/);
+    assert.equal(vlc.searchParams.get('url'),nplayer.slice('nplayer-'.length));
+    const playerResponse = await page.request.get(nplayer.slice('nplayer-'.length),{headers:{Cookie:'',Range:'bytes=0-15'}});
+    assert.equal(playerResponse.status(),206);
+    assert.equal((await playerResponse.body()).length,16);
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.getElementById('detail').open);
     await page.locator('#navigationToggle').click();
@@ -72,7 +72,7 @@ const {chromium} = require('playwright');
     await page.getByLabel('密码').fill(process.env.VELVET_TEST_VIEWER_PASSWORD);
     await page.getByRole('button',{name:'登录',exact:true}).click();
     await page.getByRole('heading',{name:'共享片库'}).waitFor();
-    await page.locator('#items .poster img').waitFor();
+    await page.locator('#items .poster img[src="/thumb/1-poster.jpg"]').waitFor();
     await page.getByRole('button',{name:'隐藏封面'}).click();
     assert.equal(await page.getByRole('button',{name:'隐藏封面'}).getAttribute('aria-pressed'),'true');
     assert.equal(await page.locator('#items .poster img').count(),0);
@@ -93,16 +93,14 @@ const {chromium} = require('playwright');
     await page.getByRole('button',{name:'搜索',exact:true}).click();
     await page.locator('#items .card').filter({hasText:'Legacy video'}).click();
     await page.locator('#versions button').click();
-    const viewerDownload = page.waitForEvent('download');
-    await page.getByRole('link',{name:'下载到此设备',exact:true}).click();
-    assert.equal((await viewerDownload).suggestedFilename(),'Legacy fixture.wmv');
-    assert.equal(await (await viewerDownload).failure(),null);
+    await page.getByRole('button',{name:'用手机播放器'}).click();
+    assert.match(await page.getByRole('link',{name:'在 nPlayer 播放'}).getAttribute('href'),/^nplayer-https:/);
     await page.getByRole('button',{name:'退出',exact:true}).click();
     await page.getByRole('heading',{name:'登录 Velvet'}).waitFor();
     await local.getByRole('button',{name:'关闭访问'}).click();
     await local.getByRole('button',{name:'启用 HTTPS 访问'}).waitFor();
     await assert.rejects(page.request.get(process.env.VELVET_TEST_ADDRESS));
-    console.log('Verified local setup and closure, certificate & QR, 390 px admin workflow, scoped search, privacy, subtitle, playback, WMV download and logout.');
+    console.log('Verified LAN accounts, QR, 390 px playback, subtitle, scoped nPlayer/VLC launch links, Range streaming and logout.');
   } finally {
     await browser.close();
   }

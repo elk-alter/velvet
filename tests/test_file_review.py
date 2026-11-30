@@ -5,6 +5,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import Mock
 from contextlib import contextmanager
 from pathlib import Path
 from velvet.file_review import FileReview
@@ -63,6 +64,33 @@ class FileReviewTests(unittest.TestCase):
         while self.review.lock.locked() and time.monotonic() < deadline:
             time.sleep(.01)
         self.assertFalse(self.review.lock.locked())
+
+    def test_review_admission_disk_error_releases_worker_lock(self):
+        self.review.leases = Mock()
+        self.review.leases.try_acquire.side_effect = sqlite3.OperationalError('disk I/O error')
+        with self.assertRaises(sqlite3.OperationalError):
+            self.review.resume()
+        self.assertFalse(self.review.lock.locked())
+        self.review.leases.release.assert_not_called()
+        self.review.leases.try_acquire.side_effect = None
+        self.review.leases.try_acquire.return_value = 'review-owner'
+        self.review.resume()
+        self.wait()
+        self.review.leases.release.assert_called_once_with('review-owner')
+
+    def test_only_finished_review_owners_are_retried_after_a_release_error(self):
+        self.review.leases = Mock()
+        self.review.leases.release.side_effect = sqlite3.OperationalError('disk I/O error')
+        with self.assertRaises(sqlite3.OperationalError):
+            self.review.release_owner('review-owner')
+        self.assertEqual(self.review.release_pending, {'review-owner'})
+        self.review.leases.release.side_effect = None
+        with self.review.lock:
+            self.review.retry_idle_releases()
+            self.assertEqual(self.review.leases.release.call_count, 1)
+        self.review.retry_idle_releases()
+        self.review.leases.release.assert_called_with('review-owner')
+        self.assertEqual(self.review.release_pending, set())
 
     def test_manual_flags_decisions_and_file_revision(self):
         self.review.mark([1], 'watermark', note='Corner logo')

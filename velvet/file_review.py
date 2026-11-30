@@ -9,6 +9,7 @@ import sys
 import shutil
 import uuid
 import importlib.util
+import sqlite3
 from contextlib import nullcontext
 from pathlib import Path
 
@@ -29,6 +30,8 @@ class FileReview:
         self.lock = threading.Lock()
         self.cancel = threading.Event()
         self.wake = threading.Event()
+        self.resource_owner = None
+        self.release_pending = set()
         self.ensure(recover=True)
 
     def ensure(self, recover=False):
@@ -216,15 +219,33 @@ class FileReview:
         if not self.lock.acquire(False):
             return
         leases=getattr(self,'leases',None)
-        self.resource_owner=leases.try_acquire('review',resources=['metadata']) if leases else None
-        if leases and self.resource_owner is None:
-            self.lock.release();return
-        self.wake.clear()
-        self.cancel.clear()
-        try:threading.Thread(target=self.run, daemon=True).start()
+        self.resource_owner=None
+        try:
+            for owner in tuple(self.release_pending):self.release_owner(owner)
+            self.resource_owner=leases.try_acquire('review',resources=['metadata']) if leases else None
+            if leases and self.resource_owner is None:
+                self.lock.release();return
+            self.wake.clear()
+            self.cancel.clear()
+            threading.Thread(target=self.run, daemon=True).start()
         except BaseException:
-            if leases:leases.release(self.resource_owner)
-            self.lock.release();raise
+            try:self.release_owner(self.resource_owner)
+            finally:self.lock.release()
+            raise
+
+    def release_owner(self, owner):
+        if owner is None:return
+        try:self.leases.release(owner)
+        except sqlite3.OperationalError:
+            self.release_pending.add(owner)
+            raise
+        self.release_pending.discard(owner)
+
+    def retry_idle_releases(self):
+        if not self.lock.acquire(False):return
+        try:
+            for owner in tuple(self.release_pending):self.release_owner(owner)
+        finally:self.lock.release()
 
     def command(self, args, timeout):
         with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
@@ -342,7 +363,7 @@ class FileReview:
                             row=dict(current);item=candidate
                             c.execute("UPDATE file_reviews SET status='running' WHERE video_id=?",(row['id'],))
                     if item:break
-                    if leases:leases.release(item_owner);item_owner=None
+                    if leases:self.release_owner(item_owner);item_owner=None
                 if not item:
                     blocked=bool(candidates);break
                 try:
@@ -386,14 +407,15 @@ class FileReview:
                                   ('cancelled' if result == 'cancelled' else 'done', result, detail[:3000], time.time(), result, row['id']))
                     getattr(self,'observe',lambda *args:None)(row['id'],'cancelled' if result=='cancelled' else 'done',result)
                 finally:
-                    if leases:leases.release(item_owner)
+                    if leases:self.release_owner(item_owner)
                     item_owner=None
 
         finally:
-            with self.db() as c:
-                pending = c.execute("SELECT 1 FROM file_reviews r JOIN videos v ON v.id=r.video_id WHERE status='queued' LIMIT 1").fetchone()
-            leases=getattr(self,'leases',None)
-            if leases:leases.release(item_owner);leases.release(self.resource_owner)
-            self.lock.release()
+            try:
+                try:self.release_owner(item_owner)
+                finally:self.release_owner(self.resource_owner)
+                with self.db() as c:
+                    pending = c.execute("SELECT 1 FROM file_reviews r JOIN videos v ON v.id=r.video_id WHERE status='queued' LIMIT 1").fetchone()
+            finally:self.lock.release()
             if not self.cancel.is_set() and ((pending and not blocked) or self.wake.is_set()):
                 self.resume()

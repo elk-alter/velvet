@@ -1,6 +1,7 @@
 """An explicitly enabled HTTPS listener and its independent browser sessions."""
 
 import errno
+from dataclasses import dataclass
 import hashlib
 from http.cookies import CookieError, SimpleCookie
 from http.server import ThreadingHTTPServer
@@ -19,6 +20,7 @@ from .lan_state import LanState
 
 COOKIE_NAME = '__Host-velvet-lan'
 SESSION_SECONDS = 12 * 60 * 60
+PLAYER_SECONDS = 2 * 60 * 60
 PRIVATE_NETWORKS = tuple(IPv4Network(network) for network in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'))
 WINDOWS_NETWORK = """
 $ErrorActionPreference = 'Stop'
@@ -77,6 +79,15 @@ def interface_scope(address):
     return network, interface, profile_id
 
 
+@dataclass(frozen=True)
+class PlayerTicket:
+    login: str
+    peer: str
+    video: int
+    source: tuple
+    expires: float
+
+
 class OwnerSessions:
     def __init__(self, username, password=None, *, saved=None):
         if not isinstance(username, str) or not 1 <= len(username.strip()) <= 64:
@@ -95,6 +106,7 @@ class OwnerSessions:
         self.workers = BoundedSemaphore(2)
         self.attempts = {}
         self.sessions = {}
+        self.player_tickets = {}
 
     def verifier(self):
         return {'username': self.username, 'salt': self.salt.hex(), 'digest': self.digest.hex()}
@@ -152,6 +164,29 @@ class OwnerSessions:
         token = self.token(header)
         with self.lock:
             self.sessions.pop(token, None)
+
+    def issue_player_ticket(self, header, peer, video, source):
+        login = self.token(header)
+        now = time.monotonic()
+        with self.lock:
+            session_end = self.sessions.get(login, 0)
+            if now >= session_end:
+                return None
+            self.player_tickets = {key: value for key, value in self.player_tickets.items()
+                                   if now < min(value.expires, self.sessions.get(value.login, 0))}
+            if len(self.player_tickets) >= 128:
+                del self.player_tickets[next(iter(self.player_tickets))]
+            key = secrets.token_urlsafe(32)
+            self.player_tickets[key] = PlayerTicket(login, peer, video, source, min(session_end, now + PLAYER_SECONDS))
+            return key
+
+    def player_ticket(self, key, peer, video):
+        with self.lock:
+            ticket = self.player_tickets.get(key)
+            if ticket and ticket.peer == peer and ticket.video == video and time.monotonic() < min(
+                    ticket.expires, self.sessions.get(ticket.login, 0)):
+                return ticket
+        return None
 
     @staticmethod
     def cookie(token=''):

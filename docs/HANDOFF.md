@@ -1,6 +1,6 @@
 # Velvet 开发接力
 
-2026-11-30 Beta.1 已接入 Windows 安装、数据副本升级与回滚、备份维护、局域网完整管理和只读观看权限。隔离 Windows Edge 跑通两种账号、字幕以及不兼容格式的下载回退，用户实测 iPhone Safari 可用管理员账号登录并播放现有片库。手机端下载回退、最终候选 CI 和 24 小时长稳按实际结果记录。长稳采样由 `scripts/soak_beta.py` 执行并记录版本、提交、请求结果和用时。 [局域网需求](LAN-ACCESS-REQUIREMENTS.md) · [交付台账](DELIVERY-STATUS.md)
+2026-11-30 Beta.1 已接入 Windows 安装、数据副本升级与回滚、备份维护、局域网完整管理和只读观看权限。用户实测 iPhone Safari 可用管理员账号登录并播放现有片库。手机播放器的拉起链接及串流权限已用隔离实例覆盖，iPhone 应用内实播、最终候选 CI 和 24 小时长稳按实际结果记录。长稳采样由 `scripts/soak_beta.py` 执行并记录版本、提交、请求结果和用时。 [局域网需求](LAN-ACCESS-REQUIREMENTS.md) · [交付台账](DELIVERY-STATUS.md)
 
 本机 8765 已升级到 beta.1 候选，保留视频索引和升级前数据副本。实体 NAS 的安装、升级、恢复和可移动介质覆盖后续按设备记录。多盘盘点批次使用 `inventory_scan_batches`，文件整理继续通过既有计划审批与对账。 [交付台账](DELIVERY-STATUS.md) · [路线图](ROADMAP.md)
 

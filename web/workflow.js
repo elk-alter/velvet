@@ -186,17 +186,17 @@ const FilmPlayback=(()=>{
    unreadable:'暂时无法读取视频。请检查 NAS 的媒体目录挂载和读取权限。',
    unsupported:'浏览器无法播放此格式。可从 NAS 共享目录用设备上的播放器打开原文件。'
   }[state];
-  const lanHint=library.lan_owner&&state==='unsupported'?'浏览器无法播放此格式。下载原文件后，可在此设备的播放器中打开。':'';
+  const lanHint=library.lan_owner&&state==='unsupported'?'浏览器无法播放此格式，可以用手机播放器直接串流。':'';
   label.textContent=serverHint||lanHint||messages[state]||(state==='loading'?'正在准备播放…':'');
   const id=active?.id;
   actions.innerHTML=state==='offline'&&id?`<button onclick="DiskFileView.fromVideo(${id})">查看物理位置</button>`:
-   state==='unsupported'&&library.lan_owner?'<button onclick="FilmPlayback.download()">下载到此设备</button>':
+   state==='unsupported'&&library.lan_owner?'<button onclick="FilmPlayback.phone()">用手机播放器</button>':
    (state==='unsupported'||state==='unreadable')&&!library.server_mode&&!library.lan_owner?'<button onclick="FilmPlayback.external()">使用系统播放器</button>':'';
  }
  function reset(){
   active?.controller.abort();active=null;
   player.querySelectorAll('track').forEach(track=>track.remove());
-  for(const id of ['playbackSubtitles','playbackAudio']){const host=$(id);if(host)host.replaceChildren()}
+  for(const id of ['playbackSubtitles','playbackAudio','lanPlayerLinks']){const host=$(id);if(host)host.replaceChildren()}
   status('');
  }
  function showSubtitles(tracks){
@@ -247,14 +247,15 @@ const FilmPlayback=(()=>{
   if(library.server_mode)return;
   try{await api('/api/play',{id:selected.id})}catch(error){toast(error.message)}
  }
- function download(){
+ function phone(){
   if(!library.lan_owner||!selected?.id||selected.missing)return;
-  const link=document.createElement('a');
-  link.href='/media/'+encodeURIComponent(selected.id)+'?download=1';
-  link.download='';document.body.append(link);link.click();link.remove();
+  const target=$('lanPlayerLinks');
+  $('filmPlayback').hidden=false;
+  LANPlayer.prepare(target,selected.id);
+  target.scrollIntoView({block:'nearest'});
  }
  player.addEventListener('loadedmetadata',()=>{if(active)showAudio()});
  player.addEventListener('playing',()=>{if(active?.blocked){active.blocked=false;status('')}});
  detail.addEventListener('close',reset);
- return {begin,failed,blocked,reset,chooseSubtitle,chooseAudio,external,download};
+ return {begin,failed,blocked,reset,chooseSubtitle,chooseAudio,external,phone};
 })();

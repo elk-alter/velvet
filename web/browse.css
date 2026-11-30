@@ -141,6 +141,8 @@ body[data-video-layout=landscape] .movieCard .picture>img{object-fit:cover;backg
 .filmPlot{font-size:13px;line-height:1.9;white-space:pre-line;max-height:145px;overflow:auto;color:var(--muted)}
 #detail .playback-actions{margin:18px 0 10px}
 #detail .playback-actions button{font-size:12px}
+#detail .lanPlayerActions{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+#detail .lanPlayerActions a{padding:8px 0}
 #detail #actorLinks{gap:6px;margin:12px 0!important}
 #detail #actorLinks button{font-size:11px;min-height:28px;padding:4px 9px;background:transparent;border-color:var(--line)}
 #detail #autoTagDetail{max-height:85px;overflow:auto;margin:10px 0 0!important;gap:5px}

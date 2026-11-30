@@ -133,12 +133,12 @@ function showRetry(target, message, retry) {
   target.append(button);
 }
 
-function showFormatFallback(target, part) {
-  target.textContent = '浏览器无法播放此格式。下载原文件后，可在此设备的播放器中打开。';
-  const link = node('a', '下载到此设备', 'download-link');
-  link.href = '/media/' + encodeURIComponent(part.id) + '?download=1';
-  link.download = '';
-  target.append(link);
+function showPlayerFallback(target, part) {
+  target.textContent = '浏览器无法播放此格式，可以用手机播放器直接串流。';
+  const button = node('button', '用手机播放器');
+  button.type = 'button';
+  button.onclick = () => LANPlayer.prepare(target, part.id);
+  target.append(button);
 }
 
 function useSearch(value) {
@@ -207,7 +207,7 @@ async function play(part) {
     if (info.state !== 'ready') throw new Error('视频当前离线或无法读取，请检查主机媒体库');
     const video = node('video');
     if (info.type && !video.canPlayType(info.type)) {
-      showFormatFallback(target, part);
+      showPlayerFallback(target, part);
       return;
     }
     video.controls = true;
@@ -223,7 +223,7 @@ async function play(part) {
     }
     video.addEventListener('error', () => {
       if (signal.aborted) return;
-      if (video.error?.code === 3 || video.error?.code === 4) showFormatFallback(target, part);
+      if (video.error?.code === 3 || video.error?.code === 4) showPlayerFallback(target, part);
       else showRetry(target, '暂时无法读取视频', () => play(part));
     });
     target.replaceChildren(video);
