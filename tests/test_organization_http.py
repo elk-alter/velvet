@@ -207,6 +207,30 @@ class OrganizationHTTPTests(unittest.TestCase):
         self.assertEqual(self.request('/api/organization/control',{'id':job,'action':'resume'})[0],400)
         self.assertTrue(self.clip.exists());self.assertFalse(self.target.exists())
 
+    def test_restore_responses_follow_release_of_exclusive_lease(self):
+        status,result=self.request('/api/backup',{})
+        self.assertEqual(status,200,result)
+        backup=result['name']
+        observed=[]
+        original_send=self.app.Handler.send
+
+        def observe(handler,data,kind='application/json',status=200):
+            if handler.path in ('/api/restore-preview','/api/restore'):
+                observed.append((status,[row['kind'] for row in self.app.LEASES.active()]))
+            return original_send(handler,data,kind,status)
+
+        with patch.object(self.app.Handler,'send',observe):
+            status,result=self.request('/api/restore-preview',{'name':backup})
+            self.assertEqual(status,200,result)
+            status,result=self.request('/api/restore',{'name':backup,'confirm':'wrong'})
+            self.assertEqual(status,400,result)
+        self.assertEqual(observed,[(200,[]),(400,[])])
+        with self.app.LEASES.hold('synthetic-worker'):
+            status,result=self.request('/api/restore-preview',{'name':backup})
+            self.assertEqual(status,409,result)
+        status,result=self.request('/api/restore-preview',{'name':backup})
+        self.assertEqual(status,200,result)
+
     def test_restore_preview_is_bounded_authenticated_and_revalidated(self):
         status,result=self.request('/api/backup',{});self.assertEqual(status,200)
         backup=result['name'];draft=self.draft()

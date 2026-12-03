@@ -1375,19 +1375,26 @@ class Handler(BaseHTTPRequestHandler):
    self.send({},status=403)
    self.finish_rejected_post()
    return
+  path=urlparse(self.path).path
+  restore=path in ('/api/restore','/api/restore-preview')
   with POST_LEASE:ACTIVE_POSTS+=1
   try:
-   path=urlparse(self.path).path
    if path.startswith('/api/organization/') or path in ('/api/runtime/stop','/api/runtime/resume','/api/task-cancel'):
     return self._post()
    dispatch=path in ('/api/scan','/api/library-scan','/api/storage/scan','/api/storage/scan-batch','/api/file-review/check','/api/file-review/resume','/api/artwork-retry')
-   restore=path in ('/api/restore','/api/restore-preview')
    backup_write=path in ('/api/backup','/api/backup-cleanup')
    with LEASES.hold('restore' if restore else 'backup' if backup_write else 'http-change','write' if restore or backup_write else 'read',resources=['metadata'] if dispatch else None):
-    return self._post()
-  except ResourceBusy as error:return self.send({'error':str(error)},status=409)
+    if not restore:return self._post()
+    # The client may post the next restore step as soon as it reads this response.
+    response=self._post(respond=lambda data,status=200:(data,status))
+  except ResourceBusy as error:
+   if restore:self.finish_rejected_post()
+   return self.send({'error':str(error)},status=409)
   finally:
    with POST_LEASE:ACTIVE_POSTS-=1
+  if response is not None:
+   data,status=response
+   return self.send(data,status=status)
  def finish_rejected_post(self):
   # On Windows, closing with unread body bytes can reset the rejection response.
   try:
@@ -1396,8 +1403,9 @@ class Handler(BaseHTTPRequestHandler):
     self.connection.settimeout(.25)
     self.rfile.read(length)
   except (OSError,ValueError):pass
- def _post(self):
+ def _post(self,respond=None):
   global DB_REVISION
+  if respond is None:respond=self.send
   if not self.authorize():return
   if self.headers.get('X-Velvet-Token')!=TOKEN:return self.send({},status=403)
   try:
@@ -1723,7 +1731,7 @@ class Handler(BaseHTTPRequestHandler):
      for lock in reversed(acquired):lock.release()
      RESTORING.clear()
      if organization_was_running and not SHUTTING_DOWN.is_set():ORGANIZATION.start()
-    return self.send(dict(ok=True,**result) if preview else {'ok':True,'rollback':rollback})
+    return respond(dict(ok=True,**result) if preview else {'ok':True,'rollback':rollback})
    elif path=='/api/field-apply':
     row=self.video(a['id']);snapshot=json.loads(row['amane_snapshot'] or '{}');field=a['field'];values={'title':snapshot.get('title'),'code':snapshot.get('number'),'actors':', '.join(snapshot.get('actors') or []),'studio':snapshot.get('studio'),'date':snapshot.get('release'),'plot':snapshot.get('plot')}
     if field not in values or not values[field]:raise ValueError('来源未返回此字段')
@@ -1894,8 +1902,8 @@ class Handler(BaseHTTPRequestHandler):
     with db() as c:c.execute('DELETE FROM videos WHERE id=?',(int(a['id']),))
    else:return self.send({},status=404)
    self.send({'ok':True})
-  except (ResourceBusy,InventoryQueryChanged,LibraryQueryChanged) as e:self.send({'error':str(e)},status=409)
-  except Exception as e:self.send({'error':str(e)},status=400)
+  except (ResourceBusy,InventoryQueryChanged,LibraryQueryChanged) as e:return respond({'error':str(e)},status=409)
+  except Exception as e:return respond({'error':str(e)},status=400)
 def task_resources():
  cfg=config()
  with db() as c:
