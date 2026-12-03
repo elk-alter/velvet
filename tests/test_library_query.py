@@ -668,6 +668,44 @@ class LibraryQueryHTTPTests(unittest.TestCase):
         status,_=self.request('/api/amane-retry',data={'job_ids':selected,'reviewed':True})
         self.assertEqual(status,400)
 
+    def test_playback_history_actions_only_affect_the_requested_part(self):
+        first=self.ident
+        second=self.video('Part-02.mp4','DEMO-1')
+        alternate=self.video('Alternate.mp4','DEMO-1')
+        with self.app.db() as c:
+            c.executemany('INSERT OR REPLACE INTO media_links VALUES(?,?,?,?,1)',
+                          [(first,'history-work','primary',1),(second,'history-work','primary',2),
+                           (alternate,'history-work','alternate',1)])
+            c.execute('UPDATE videos SET favorite=1,rating=4,watched=1 WHERE id=?',(first,))
+        for ident,position in ((second,22),(alternate,33),(first,11)):
+            self.assertEqual(self.request('/api/progress',data={'id':ident,'position':position})[0],200)
+        status,history=self.request('/api/playback-history')
+        self.assertEqual(status,200)
+        self.assertEqual([row['id'] for row in history['items']],[first,alternate,second])
+        self.assertEqual(self.request('/api/playback-history',data={'id':second,'action':'hide'})[0],200)
+        self.assertEqual(self.request('/api/playback-history',data={'id':first,'action':'reset'})[0],200)
+        status,history=self.request('/api/playback-history')
+        self.assertEqual(status,200)
+        self.assertEqual([row['id'] for row in history['items']],[first,alternate])
+        with self.app.db() as c:
+            saved=c.execute('SELECT position,watched,favorite,rating FROM videos WHERE id=?',(first,)).fetchone()
+            self.assertEqual(tuple(saved),(0,1,1,4))
+            self.assertEqual(c.execute('SELECT position FROM videos WHERE id=?',(second,)).fetchone()[0],22)
+            self.assertEqual(c.execute('SELECT position FROM videos WHERE id=?',(alternate,)).fetchone()[0],33)
+        status,continued=self.request('/api/library/query?mode=recent&collections=off')
+        self.assertEqual(status,200)
+        self.assertEqual([item['id'] for item in continued['items']],[alternate])
+        self.assertEqual(self.request('/api/progress',data={'id':second,'position':25})[0],200)
+        self.assertEqual(self.request('/api/playback-history')[1]['items'][0]['id'],second)
+        # A hidden first part must not become the representative of a still-resumable version.
+        with self.app.db() as c:
+            c.execute('UPDATE videos SET watched=0,position=60,history_hidden=1 WHERE id=?',(first,))
+        self.assertEqual(self.request('/api/playback-history',data={'id':alternate,'action':'hide'})[0],200)
+        status,continued=self.request('/api/library/query?mode=recent&collections=off')
+        self.assertEqual(status,200)
+        self.assertEqual([item['id'] for item in continued['items']],[second])
+        self.assertEqual(self.request('/api/playback-history',data={'id':9999,'action':'reset'})[0],400)
+
     def test_metadata_edit_rejects_conflicting_field_without_overwriting_draft_scope(self):
         with self.app.db() as c:
             c.execute("UPDATE videos SET title='New title',plot='New plot' WHERE id=?",(self.ident,))
