@@ -37,6 +37,7 @@ function goManagerTaskPage(page){
  return goManage('tasks',{status:managerTaskFilter,reason:managerRetryFilter,offset:(number-1)*managerTaskPageSize});
 }
 function updateManagerRetryButton(){
+ const all=$('managerRetryFiltered');if(all)all.disabled=managerRetryBusy;
  const button=$('managerRetrySelected');
  if(button){button.disabled=managerRetryBusy||!managerRetrySelection.size;button.textContent='重试已选 ('+managerRetrySelection.size+')'}
 }
@@ -91,8 +92,49 @@ async function confirmScrapeRetry(ids,completed,manual=0){
  }catch(error){if(ticket===managerRouteEpoch&&error.name!=='AbortError')toast(error.message)}
  finally{managerRetryBusy=false;updateManagerRetryButton()}
 }
+async function previewFilteredScrapeRetry(){
+ if(managerRetryBusy||managerTaskFilter!=='failed')return;
+ const ticket=managerRouteEpoch,reason=managerRetryFilter;
+ const stillHere=()=>ticket===managerRouteEpoch&&reason===managerRetryFilter&&managerTaskFilter==='failed';
+ managerRetryBusy=true;updateManagerRetryButton();
+ try{
+  const scope=await api('/api/amane-retry-filter-preview',{reason});
+  if(!stillHere())return;
+  const ready=scope.ready;
+  openTool('核对全部可重试项',
+   `<p>${esc(scrapeFailureNames[reason]||'所有失败原因')}：可重试 ${ready.length} 条 · 已排队或执行中 ${scope.active} 条 · 跳过 ${scope.manual} 条</p><p>确认后每批最多提交 50 条。关闭此窗口会停止后续批次，已发送的批次不撤回。</p><p id="filteredRetryStatus" role="status"></p>`,
+   '<button type="button" id="stopFilteredRetry" onclick="toolDialog.close()">取消</button>'+(ready.length?'<button type="button" class="accent" id="confirmFilteredRetry">确认重试</button>':''));
+  const submit=$('confirmFilteredRetry');if(!submit)return;
+  submit.onclick=async()=>{
+   if(managerRetryBusy||submit.disabled||!stillHere())return;
+   const status=$('filteredRetryStatus');
+   const isOpen=()=>stillHere()&&toolDialog.open&&status.isConnected;
+   submit.disabled=true;$('stopFilteredRetry').textContent='停止后续批次';
+   managerRetryBusy=true;updateManagerRetryButton();
+   let sent=0,skipped=0,uncertain=0,processed=0,problem='';
+   try{
+    while(processed<ready.length&&isOpen()){
+     const ids=ready.slice(processed,processed+50);
+     status.textContent=`正在提交第 ${Math.floor(processed/50)+1} 批，已提交 ${sent} 条`;
+     const result=await api('/api/amane-retry',{job_ids:ids,reviewed:true});
+     processed+=ids.length;sent+=result.submitted;skipped+=result.skipped;uncertain+=result.failures.length;
+     ids.forEach(id=>managerRetrySelection.delete(id));
+     if(uncertain){problem='有提交结果待核对，未发送后续批次。';break}
+    }
+   }catch(error){problem=error.name==='AbortError'?'请求已结束，请在任务列表核对这一批。':error.message}
+   finally{
+    const summary=`已提交 ${sent} 条 · 跳过 ${skipped} 条 · 待核对 ${uncertain} 条 · 尚未确认处理 ${ready.length-processed} 条`;
+    if(isOpen()){status.textContent=summary+(problem?'。'+problem:'');$('stopFilteredRetry').textContent='关闭'}
+    else if(stillHere())toast(summary);
+    managerRetryBusy=false;updateManagerRetryButton();
+    if(stillHere())await renderManagerTasks();
+   }
+  };
+ }catch(error){if(stillHere()&&error.name!=='AbortError')toast(error.message)}
+ finally{managerRetryBusy=false;updateManagerRetryButton()}
+}
 async function showTaskCenter(){managerSection="tasks";
- openManager('任务',`<div class="row"><label style="margin:0;flex-direction:row;align-items:center"><input id="managerAuto" type="checkbox" style="width:auto" onchange="setManagerAuto(this.checked)"> 自动刮削</label><button onclick="syncManagerMetadata()">同步资料与图片</button><button onclick="browseUnidentified()">核对未识别编号</button><button onclick="goManage('ledger')">查看全部后台任务</button><span id="managerTaskStatus" class="muted"></span></div><div class="taskFilters">${[['all','全部'],['queued','排队中'],['running','运行中'],['done','已完成'],['failed','失败'],['images','图片失败']].map(([value,label])=>`<button class="${value===managerTaskFilter?'active':''}" onclick="changeManagerTaskFilter('${value}')">${label}</button>`).join('')}</div>${managerTaskFilter==='failed'?`<div class="row"><label>失败原因<select aria-label="失败原因" onchange="changeManagerRetryFilter(this.value)"><option value="">所有原因</option>${Object.entries(scrapeFailureNames).map(([value,label])=>`<option value="${value}" ${value===managerRetryFilter?'selected':''}>${label}</option>`).join('')}</select></label><button id="managerRetrySelected" type="button" onclick="submitManagerRetry([...managerRetrySelection])" disabled>重试已选 (0)</button></div>`:''}<div id="managerTasks" aria-live="polite"></div>`);
+ openManager('任务',`<div class="row"><label style="margin:0;flex-direction:row;align-items:center"><input id="managerAuto" type="checkbox" style="width:auto" onchange="setManagerAuto(this.checked)"> 自动刮削</label><button onclick="syncManagerMetadata()">同步资料与图片</button><button onclick="browseUnidentified()">核对未识别编号</button><button onclick="goManage('ledger')">查看全部后台任务</button><span id="managerTaskStatus" class="muted"></span></div><div class="taskFilters">${[['all','全部'],['queued','排队中'],['running','运行中'],['done','已完成'],['failed','失败'],['images','图片失败']].map(([value,label])=>`<button class="${value===managerTaskFilter?'active':''}" onclick="changeManagerTaskFilter('${value}')">${label}</button>`).join('')}</div>${managerTaskFilter==='failed'?`<div class="row"><label>失败原因<select aria-label="失败原因" onchange="changeManagerRetryFilter(this.value)"><option value="">所有原因</option>${Object.entries(scrapeFailureNames).map(([value,label])=>`<option value="${value}" ${value===managerRetryFilter?'selected':''}>${label}</option>`).join('')}</select></label><button id="managerRetrySelected" type="button" onclick="submitManagerRetry([...managerRetrySelection])" disabled>重试已选 (0)</button><button id="managerRetryFiltered" type="button" onclick="previewFilteredScrapeRetry()">重试全部可重试项</button></div>`:''}<div id="managerTasks" aria-live="polite"></div>`);
  await renderManagerTasks();
 }
 async function renderManagerTasks(){clearTimeout(managerTaskTimer);

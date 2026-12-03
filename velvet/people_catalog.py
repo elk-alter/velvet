@@ -67,7 +67,7 @@ class PeopleCache:
 
     def run(self,names,force):
         try:
-            profiles=self.profiles();index=None;remote_available=True
+            profiles=self.profiles();index=None;index_failed=False;remote_available=True
             for name in names:
                 target=self.data/'actors'/(actor_key(name)+'.jpg')
                 old=profiles.get(name,{})
@@ -75,33 +75,47 @@ class PeopleCache:
                     self.state['processed']+=1;self.state['matched']+=int(target.exists());continue
                 try:profile=json.loads(old.get('profile') or '{}')
                 except ValueError:profile={}
-                origin=old.get('origin','');payload=None
+                origin=old.get('origin','');payload=None;download_failed=not remote_available
                 if remote_available:
                     try:
                         rows=self.request('actors?limit=20&search='+quote(name,safe='')).get('items',[])
-                        exact=[row for row in rows if unicodedata.normalize('NFC',row.get('name','')).casefold()==unicodedata.normalize('NFC',name).casefold()]
-                        if len(exact)==1:
-                            row=exact[0]
+                    except Exception:
+                        remote_available=False;download_failed=True;rows=[]
+                    exact=[row for row in rows if unicodedata.normalize('NFC',row.get('name','')).casefold()==unicodedata.normalize('NFC',name).casefold()]
+                    if len(exact)==1:
+                        row=exact[0]
+                        try:
                             detail=self.request('actors/'+str(row['id']))
                             profile.update({key:detail[key] for key in ('overview','birthday','height','aliases','gender') if detail.get(key)})
-                            urls=detail.get('image_urls') or row.get('image_urls') or []
-                            if urls:
-                                payload=self.image_loader(urls[0]);origin='Amane'
-                    except Exception:remote_available=False
+                        except Exception:
+                            detail={};download_failed=True
+                        urls=detail.get('image_urls') or row.get('image_urls') or []
+                        for url in urls[:3]:
+                            try:
+                                image=self.image_loader(url)
+                                if image and image_payload(image):payload=image;origin='Amane';break
+                            except Exception:pass
+                            download_failed=True
                 try:
                     if payload is None:
-                        if index is None:index=self.index()
+                        if index is None:
+                            try:index=self.index()
+                            except Exception:index={};index_failed=True
+                        download_failed=download_failed or index_failed
                         hit=next((index.get(name+ext) for ext in ('.jpg','.png','.JPG','.PNG') if index.get(name+ext)),None)
                         url=hit.get('url','') if isinstance(hit,dict) else hit if isinstance(hit,str) else ''
                         if url and urlparse(url).hostname in ('raw.githubusercontent.com','cdn.jsdelivr.net'):
-                            payload,kind=fetch_bytes(url,self.config().get('scrape_proxy',''),limit=12_000_000)
-                            if not kind.startswith('image/'):payload=None
-                            origin='GFriends'
-                    if payload is not None and image_payload(payload):
+                            image,kind=fetch_bytes(url,self.config().get('scrape_proxy',''),limit=12_000_000)
+                            if kind.startswith('image/') and image_payload(image):payload=image;origin='GFriends'
+                            else:download_failed=True
+                    if payload is not None:
                         temp=target.with_suffix('.part');temp.write_bytes(payload);temp.replace(target)
                         error='';self.state['matched']+=1
-                    else:error='未找到精确匹配的头像';self.state['failed']+=1
+                    else:
+                        error='头像获取暂时失败，可稍后重试' if download_failed else '未找到精确匹配的头像'
+                        self.state['failed']+=1
                 except Exception:
+                    origin=old.get('origin','')
                     error='头像下载失败，可稍后重试';self.state['failed']+=1
                 with self.db() as c:
                     c.execute('INSERT INTO actor_profiles(name,profile,origin,updated,error) VALUES(?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET profile=excluded.profile,origin=excluded.origin,updated=excluded.updated,error=excluded.error',(name,json.dumps(profile,ensure_ascii=False),origin,time.time(),error))

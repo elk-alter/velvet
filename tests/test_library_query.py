@@ -649,6 +649,25 @@ class LibraryQueryHTTPTests(unittest.TestCase):
         self.assertEqual(status,200)
         self.assertEqual((data['total'],data['jobs'][0]['image_failures']),(1,1))
 
+    def test_filtered_retry_previews_more_than_one_submission_batch_without_writes(self):
+        with self.app.db() as c:
+            for index in range(62):
+                code=f'BATCH-{index}'
+                c.execute('INSERT INTO videos(path,title,code,missing) VALUES(?,?,?,0)',
+                          (f'example-{index}.mp4','Synthetic',code))
+                c.execute("INSERT INTO scrape_jobs(code,status,engine,remote_id,retry_kind) VALUES(?,'failed','external',1,'retryable')",(code,))
+            c.execute("INSERT INTO scrape_jobs(code,status,engine,remote_id,retry_kind) VALUES('BATCH-0','done','external',2,'')")
+            c.execute("INSERT INTO scrape_jobs(code,status,engine,remote_id,retry_kind) VALUES('NOFILE','failed','external',1,'retryable')")
+            c.execute("INSERT INTO scrape_jobs(code,status,engine,remote_id,retry_kind) VALUES('NO-MATCH','failed','external',1,'not_found')")
+        with patch.object(self.app,'amane_request',side_effect=AssertionError('a preview must never submit')):
+            status,result=self.request('/api/amane-retry-filter-preview',data={'reason':'retryable'})
+            self.assertEqual(status,200,result)
+            self.assertEqual((len(result['ready']),result['manual'],result['active']),(61,2,0))
+            self.assertEqual(result['ready'],sorted(set(result['ready']),reverse=True))
+            status,result=self.request('/api/amane-retry-filter-preview',data={'reason':'not_found'})
+            self.assertEqual((status,result),(200,{'ready':[],'manual':1,'active':0}))
+        with self.app.db() as c:self.assertEqual(c.execute('SELECT COUNT(*) FROM scrape_jobs').fetchone()[0],65)
+
     def test_retry_list_and_preview_agree_on_eligible_rows(self):
         with self.app.db() as c:
             c.execute("UPDATE videos SET code='READY-1',missing=0 WHERE id=?",(self.ident,))

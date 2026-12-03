@@ -914,11 +914,10 @@ def scrape_failure(job):
   return {'kind':'identity_mismatch','action':'返回资料与编号不一致，请核对编号及来源'}
  return {'kind':'needs_review','action':'核对原任务与执行引擎后重试'}
 
-def scrape_job_page(query):
- status=query.get('status',['all'])[0];reason=query.get('reason',[''])[0]
+def scrape_job_filter(status,reason):
  if status not in ('all','queued','running','done','failed','images'):raise ValueError('任务状态筛选无效')
- if reason and (status!='failed' or reason not in ('retryable','not_found','needs_review','restricted')):raise ValueError('失败原因筛选无效')
- offset=max(0,int(query.get('offset',['0'])[0]));limit=min(100,max(1,int(query.get('limit',['100'])[0])))
+ if not isinstance(reason,str) or (reason and (status!='failed' or reason not in ('retryable','not_found','needs_review','restricted'))):
+  raise ValueError('失败原因筛选无效')
  latest='NOT EXISTS(SELECT 1 FROM scrape_jobs newer WHERE newer.code=j.code AND newer.id>j.id)'
  conditions=[];parameters=[]
  if status=='images':
@@ -931,7 +930,25 @@ def scrape_job_page(query):
   restriction=' OR '.join("instr(COALESCE(j.details,''),?)>0" for _ in RESTRICTED_SOURCE_REASONS)
   conditions.append("(CASE WHEN ("+restriction+") THEN 'restricted' ELSE COALESCE(NULLIF(j.retry_kind,''),'needs_review') END)=?")
   parameters.extend(': '+item for item in RESTRICTED_SOURCE_REASONS);parameters.append(reason)
- where=' WHERE '+' AND '.join(conditions) if conditions else ''
+ return (' WHERE '+' AND '.join(conditions) if conditions else ''),parameters,latest
+
+def review_filtered_scrape_retry(reason):
+ where,parameters,_=scrape_job_filter('failed',reason)
+ with DB_MUTEX:
+  with db() as c:
+   ids=[row[0] for row in c.execute('SELECT j.id FROM scrape_jobs j'+where+' ORDER BY j.id DESC LIMIT 5001',parameters)]
+  if len(ids)>5000:raise ValueError('失败任务超过 5000 条，请缩小失败原因筛选后重新预览')
+  scope={'ready':[],'active':0,'manual':0}
+  for offset in range(0,len(ids),50):
+   group=review_scrape_retry(ids[offset:offset+50])
+   scope['ready'].extend(group['ready'])
+   for key in ('active','manual'):scope[key]+=group[key]
+ return scope
+
+def scrape_job_page(query):
+ status=query.get('status',['all'])[0];reason=query.get('reason',[''])[0]
+ offset=max(0,int(query.get('offset',['0'])[0]));limit=min(100,max(1,int(query.get('limit',['100'])[0])))
+ where,parameters,latest=scrape_job_filter(status,reason)
  with DB_MUTEX:
   if status=='images':BROWSE.refresh()
   with db() as c:
@@ -1788,6 +1805,8 @@ class Handler(BaseHTTPRequestHandler):
         if link:c.execute('DELETE FROM movie_preferences WHERE movie_key=?',(link[0],))
    elif path=='/api/amane-submit':
     return self.send(submit_scrapes(a.get('ids')))
+   elif path=='/api/amane-retry-filter-preview':
+    return self.send(review_filtered_scrape_retry(a.get('reason','')))
    elif path=='/api/amane-retry-preview':
     return self.send(review_scrape_retry(a.get('job_ids')))
    elif path=='/api/amane-retry':

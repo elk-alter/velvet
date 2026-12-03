@@ -34,10 +34,29 @@ class PeopleCatalogTests(unittest.TestCase):
         portrait=self.root/'actors'/(actor_key('Actor')+'.jpg')
         self.assertTrue(portrait.is_file());self.assertEqual(cache.state['matched'],1)
         self.assertEqual(json.loads(cache.profiles()['Actor']['profile'])['aliases'],['Alias'])
+        cache.index=lambda:{}
         cache.image_loader=lambda url:b'<html>bad image</html>'
         self.run_cache(cache,['Actor'],True)
         self.assertEqual(portrait.read_bytes(),b'\xff\xd8synthetic')
         self.assertEqual(cache.state['failed'],1)
+
+    def test_failed_portrait_falls_back_and_does_not_disable_other_people(self):
+        from unittest.mock import patch
+        def request(path):
+            if path.startswith('actors?'):
+                name=path.split('search=')[1]
+                return {'items':[{'id':name,'name':name}]}
+            return {'image_urls':[path]}
+        def image(url):
+            if url.endswith('First'):raise OSError('synthetic download failure')
+            return b'\xff\xd8SECOND'
+        cache=PeopleCache(self.db,self.root,lambda:{},request,image)
+        cache.index=lambda:{'First.jpg':{'url':'https://raw.githubusercontent.com/demo/First.jpg'}}
+        with patch('velvet.people_catalog.fetch_bytes',return_value=(b'\xff\xd8FALLBACK','image/jpeg')):
+            self.run_cache(cache,['First','Second'])
+        self.assertEqual(cache.profiles()['First']['origin'],'GFriends')
+        self.assertEqual(cache.profiles()['Second']['origin'],'Amane')
+        self.assertEqual(cache.state['matched'],2)
 
     def test_ambiguous_name_is_not_assigned(self):
         def request(path):return {'items':[{'id':1,'name':'Actor'},{'id':2,'name':'Actor'}]}
