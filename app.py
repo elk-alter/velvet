@@ -593,6 +593,13 @@ def validated_retry_ids(job_ids):
   raise ValueError('请选择 1–50 条失败任务')
  return list(dict.fromkeys(job_ids))
 
+def available_scrape_codes(c,codes):
+ if not codes:return set()
+ candidates=[dict(row) for row in c.execute(
+  "SELECT id,path,size,UPPER(TRIM(code)) AS code FROM videos WHERE missing=0 AND UPPER(TRIM(code)) IN ("+
+  ','.join('?' for _ in codes)+')',tuple(codes))]
+ return {row['code'] for row in LIBRARIES.filter_rows(candidates)}
+
 def review_scrape_retry(job_ids):
  requested=validated_retry_ids(job_ids)
  engine=config().get('scrape_engine','external')
@@ -602,8 +609,7 @@ def review_scrape_retry(job_ids):
    SELECT MAX(later.id) FROM scrape_jobs later WHERE later.code=job.code) AS latest_id
    FROM scrape_jobs job WHERE job.id IN ("""+','.join('?' for _ in requested)+')',requested)}
   codes=list({job['code'] for job in jobs.values() if job.get('code')})
-  candidates=[dict(row) for row in c.execute("SELECT id,path,size,UPPER(TRIM(code)) AS code FROM videos WHERE missing=0 AND UPPER(TRIM(code)) IN ("+','.join('?' for _ in codes)+')',codes)] if codes else []
- available={row['code'] for row in LIBRARIES.filter_rows(candidates)}
+  available=available_scrape_codes(c,codes)
  ready=[];active=manual=0
  for ident in requested:
   job=jobs.get(ident)
@@ -933,10 +939,16 @@ def scrape_job_page(query):
    jobs=[dict(row) for row in c.execute('SELECT j.*,'+latest+' AS latest FROM scrape_jobs j'+where+' ORDER BY j.id DESC LIMIT ? OFFSET ?',
                                       (*parameters,limit,offset))]
    engine=config().get('scrape_engine','external')
+   eligible_ids=set();eligible_codes=set()
    for job in jobs:
     job['failure']=scrape_failure(job) if job['status']=='failed' else None
+    if (job['failure'] and job['failure']['kind']=='retryable' and job['remote_id']
+        and job['remote_id']>0 and job['engine']==engine and job['latest']):
+     eligible_ids.add(job['id']);eligible_codes.add(job['code'])
+   available=available_scrape_codes(c,eligible_codes)
+   for job in jobs:
     is_latest=job.pop('latest')
-    job['can_retry']=bool(job['status']=='failed' and job['remote_id'] and job['remote_id']>0 and job['engine']==engine and is_latest)
+    job['can_retry']=job['id'] in eligible_ids and job['code'] in available
     job['completeness']='';job['image_failures']=0
     if job['status']!='done' or not is_latest:continue
     code=job['code'].upper()

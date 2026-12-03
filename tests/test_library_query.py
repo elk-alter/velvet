@@ -649,6 +649,25 @@ class LibraryQueryHTTPTests(unittest.TestCase):
         self.assertEqual(status,200)
         self.assertEqual((data['total'],data['jobs'][0]['image_failures']),(1,1))
 
+    def test_retry_list_and_preview_agree_on_eligible_rows(self):
+        with self.app.db() as c:
+            c.execute("UPDATE videos SET code='READY-1',missing=0 WHERE id=?",(self.ident,))
+            rows=[('READY-1','retryable',''),('NOTFOUND-2','not_found',''),
+                  ('MISSING-3','retryable',''),('RESTRICT-4','retryable','site: captcha')]
+            c.executemany("INSERT INTO scrape_jobs(code,status,engine,remote_id,retry_kind,details) VALUES(?,'failed','external',1,?,?)",rows)
+        status,data=self.request('/api/amane-jobs?status=failed')
+        self.assertEqual(status,200)
+        jobs={job['code']:job for job in data['jobs']}
+        selected=[job['id'] for job in jobs.values() if job['can_retry']]
+        self.assertEqual(selected,[jobs['READY-1']['id']])
+        status,preview=self.request('/api/amane-retry-preview',data={'job_ids':[job['id'] for job in jobs.values()]})
+        self.assertEqual(status,200)
+        self.assertEqual(preview,{'ready':selected,'manual':3,'active':0})
+        with self.app.db() as c:
+            c.execute('UPDATE videos SET missing=1 WHERE id=?',(self.ident,))
+        status,_=self.request('/api/amane-retry',data={'job_ids':selected,'reviewed':True})
+        self.assertEqual(status,400)
+
     def test_metadata_edit_rejects_conflicting_field_without_overwriting_draft_scope(self):
         with self.app.db() as c:
             c.execute("UPDATE videos SET title='New title',plot='New plot' WHERE id=?",(self.ident,))
