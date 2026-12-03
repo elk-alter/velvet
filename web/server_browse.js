@@ -75,7 +75,7 @@ const serverBrowse=(()=>{
   restoreInitialView();clearTimeout(timer);if(actorsView){showLoadingProgress(false);await loadActors();return}
   if(!force&&data&&JSON.stringify(criteria())===scope&&data.offset===(page-1)*pageSize&&data.limit===pageSize){
    const revision=JSON.stringify(await get('/api/library/query-revision?quality='+encodeURIComponent(criteria().quality)));
-   if(revision===lastRevision)return;
+   if(revision===lastRevision){if(!data.items.length)drawEmptyGrid();return;}
   }
   await load(force||!!data);
   if(detail.open&&selected?.id&&!movieRequest){
@@ -149,7 +149,9 @@ const serverBrowse=(()=>{
   stopPreviews();
   const focusedKey=document.activeElement?.closest('.movieCard')?.dataset.cardKey;
   for(const interval of hoverTimers.values())clearInterval(interval);hoverTimers.clear();
-  $('grid').setAttribute('aria-busy','false');$('grid').innerHTML=data.items.length?data.items.map(item=>item.kind==='collection'?collectionCard(item):videoCard(item,true)).join(''):`<div class="empty"><h2>没有符合条件的视频</h2><p class="emptyFilterDescription">${esc(emptyFilterSummary())}</p><button onclick="resetFilters()">清除筛选</button><button onclick="folderDialog.showModal()">导入目录</button></div>`;
+  $('grid').setAttribute('aria-busy','false');
+  if(data.items.length)$('grid').innerHTML=data.items.map(item=>item.kind==='collection'?collectionCard(item):videoCard(item,true)).join('');
+  else drawEmptyGrid();
   observeThumbnails();renderCriteria();
   const summary=data.summary;$('stats').innerHTML=[[summary.movies,'部作品'],[summary.favorites,'个收藏'],(summary.bytes/1073741824).toFixed(1)+' GB',summary.unwatched].map((item,i)=>{const value=Array.isArray(item)?item[0]:item,label=Array.isArray(item)?item[1]:i===2?'总容量':'部尚未观看';return `<div class="stat"><b>${value}</b><small>${label}</small></div>`}).join('');
   $('clearFiltersButton').hidden=!activeTags.size&&[['q',''],['length','all'],['vrFilter',''],['censorFilter',''],['domesticFilter',''],['amateurFilter',''],['resolution','0'],['tag',''],['excludeTag',''],['actor',''],['studio',''],['scrapeState',''],['reviewFilter','']].every(([id,value])=>$(id).value===value);
@@ -347,9 +349,30 @@ const serverBrowse=(()=>{
   else return;
   page=1;$('q').focus({preventScroll:true});render(true);
  }
- function emptyFilterSummary(){
-  const summary=criteriaLabels().map(item=>item.label).join(' · ');
-  return summary?'当前条件 · '+summary:'当前范围内没有视频。可以清除筛选或导入目录。';
+ function drawEmptyGrid(){
+  const grid=$('grid'),summary=criteriaLabels().map(item=>item.label).join(' · '),status=library.status||{};
+  const add='<button class="accent" onclick="folderDialog.showModal()">导入目录</button>';
+  const isMain=mode==='all'&&!collectionId()&&!summary;
+  let heading='当前范围内没有视频',description='可返回片库浏览全部视频。';
+  let actions=`<button onclick="setMode('all')">返回全部视频</button>`;
+  if(!library.folders?.length&&data.summary.movies===0){
+   heading='导入你的第一批视频';description='选择一个视频目录。Velvet 会扫描子目录，但不会移动原文件。';actions=add;
+  }else if(isMain&&status.running){
+   heading='正在扫描目录';description='找到的视频会逐步出现在这里。';actions='';
+  }else if(isMain&&data.summary.movies===0){
+   heading=status.finished&&!status.errors?'扫描完成，片库里还没有视频':'片库里还没有视频';
+   description=status.errors?'有目录或文件未能处理，可查看扫描状态，也可以换个目录。':'确认目录里有支持的视频文件，或选另一个目录。';
+   actions=add;
+  }else if(summary){
+   heading='没有符合条件的视频';description='当前条件 · '+summary;
+   actions='<button onclick="resetFilters()">清除筛选</button>';
+  }else if(mode==='recent'){
+   heading='暂无可续播的视频';description='播放一段视频后，可在这里继续观看。';
+  }
+  const key=JSON.stringify([heading,description,actions]);
+  if(grid.firstElementChild?.dataset.emptyState===key)return;
+  grid.innerHTML=`<div class="empty"><h2>${esc(heading)}</h2><p class="emptyFilterDescription" role="status">${esc(description)}</p>${actions}</div>`;
+  grid.firstElementChild.dataset.emptyState=key;
  }
  function restoreCollection(state){const url=new URL(location.href);if(state?.collection)url.searchParams.set('collection',state.collection);else url.searchParams.delete('collection');history.replaceState(history.state,'',url);collectionReturn=state?.collectionReturn||null}
  let relationTimer,relationController;

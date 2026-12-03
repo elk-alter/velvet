@@ -153,7 +153,14 @@ class Engine:
                     self.current_task_id=row['id']
                     self.current_use_cache=bool(row['use_cache'])
                     metadata, outcomes = self.fetcher(row['code'])
-                    error = '' if metadata.get('title') else '未匹配到可信资料，请检查编号或来源网络'
+                    if metadata.get('title'):
+                        error = ''
+                    elif any(x.get('reason') == 'proxy_unreachable' for x in outcomes):
+                        error = '本机刮削代理拒绝连接，请启动代理或核对刮削连接中的端口，再运行网络检测'
+                    elif outcomes and all(x.get('outcome') == 'not_found' for x in outcomes):
+                        error = '来源未匹配到可信资料，请核对编号'
+                    else:
+                        error = '未能取得可信资料，请查看各来源结果'
                     with self.lock, self.connect() as db:
                         if db.execute('SELECT status FROM tasks WHERE id=?', (row['id'],)).fetchone()[0] != 'running':
                             continue

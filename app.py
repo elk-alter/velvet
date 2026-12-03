@@ -65,7 +65,7 @@ LAN=LanRuntime(None if NAS else DATA)
 POST_LEASE=threading.Lock();ACTIVE_POSTS=0
 SCAN_CANCEL=threading.Event();SYNC_CANCEL=threading.Event();DUP_CANCEL=threading.Event();RESTORING=threading.Event()
 DB=DATA/'library.db'; LOCK=threading.Lock(); TOKEN=secrets.token_urlsafe(32)
-STATUS={'running':False,'message':'准备就绪','processed':0,'errors':0}
+STATUS={'running':False,'message':'准备就绪','processed':0,'added':0,'errors':0,'finished':False}
 BIND=RUNTIME.bind
 DEFAULT={'interval':300,'online':False,'provider':'','api_key':'','amane_url':'http://127.0.0.1:18000','amane_token':'','tag_aliases':{},'auto_scrape':True,'scrape_engine':'external','scrape_proxy':'','scrape_sources':['javbus','jav321','fc2','fc2club','fc2ppvdb','freejavbt','airav','xcity'],'scrape_field_priority':{}}
 class Connection(sqlite3.Connection):
@@ -311,7 +311,7 @@ def scan(force=False,folder_path=None,automatic=False):
   try:task_key=JOURNAL.start('scan')
   except BaseException:LOCK.release();raise
   SCAN_CANCEL.clear()
-  STATUS.update(running=True,message='扫描目录…',processed=0,errors=0)
+  STATUS.update(running=True,message='扫描目录…',processed=0,added=0,errors=0,finished=False)
   try:
    probe=binary('ffprobe');ff=binary('ffmpeg')
    short_prefixes={}
@@ -324,8 +324,8 @@ def scan(force=False,folder_path=None,automatic=False):
     try:
      if NAS:server_media_location(folder,MEDIA_ROOT)
     except ValueError:
-     LIBRARIES.finish(folder,'需恢复原媒体挂载，保留现有记录');continue
-    if not Path(folder).is_dir():LIBRARIES.finish(folder,'目录离线或不可访问，保留现有记录');continue
+     STATUS['errors']+=1;LIBRARIES.finish(folder,'需恢复原媒体挂载，保留现有记录');continue
+    if not Path(folder).is_dir():STATUS['errors']+=1;LIBRARIES.finish(folder,'目录离线或不可访问，保留现有记录');continue
     seen=set()
     walk_errors=[]
     for base,dirs,files in os.walk(folder,onerror=lambda error:walk_errors.append('目录读取失败')):
@@ -352,6 +352,7 @@ def scan(force=False,folder_path=None,automatic=False):
          c.execute('UPDATE videos SET size=?,mtime=?,missing=0 WHERE id=? AND (size IS NOT ? OR mtime IS NOT ? OR missing IS NOT 0)',(stat.st_size,stat.st_mtime,vid,stat.st_size,stat.st_mtime))
         else:
          vid=c.execute('INSERT INTO videos(path,title,size,mtime) VALUES(?,?,?,?)',(str(p),p.stem,stat.st_size,stat.st_mtime)).lastrowid
+       if not old:STATUS['added']+=1
        unchanged=old and old['mtime']==stat.st_mtime and old['size']==stat.st_size
        sidecar=p.with_suffix('.nfo');stamp=str(sidecar.stat().st_mtime_ns) if sidecar.exists() else ''
        if unchanged and old['metadata_stamp']==stamp and not force and old['scraped'] and time.time()-old['scraped']<86400 and (not ff or (DATA/f'{vid}-5.jpg').exists()):continue
@@ -407,8 +408,9 @@ def scan(force=False,folder_path=None,automatic=False):
      if missing and Path(folder).is_dir():
       with db() as c:
        c.executemany('UPDATE videos SET missing=1 WHERE id=? AND path=? AND size IS ? AND mtime IS ? AND COALESCE(missing,0)=0',missing)
+    if walk_errors:STATUS['errors']+=len(walk_errors)
     LIBRARIES.finish(folder,'部分目录读取失败，未更新缺失标记' if walk_errors else '')
-   STATUS['message']='扫描完成'
+   STATUS.update(message='扫描完成（部分项目有问题）' if STATUS['errors'] else '扫描完成',finished=True)
   finally:
    try:JOURNAL.observe('scan',task_key,'cancelled' if SCAN_CANCEL.is_set() else 'failed' if sys.exc_info()[0] else 'partial' if STATUS['errors'] else 'done',{'processed':STATUS['processed'],'failed':STATUS['errors']})
    finally:STATUS['running']=False;LOCK.release()
@@ -690,7 +692,7 @@ def _poll_scrapes():
   outcomes=result.get('outcomes',[])
   retry=''
   if remote['status']=='failed':
-   if any(x in ('network','timeout','dns','rate_limited','server_error') for x in reasons):retry='retryable'
+   if any(x in ('network','timeout','dns','rate_limited','server_error','proxy_unreachable') for x in reasons):retry='retryable'
    elif outcomes and all(x.get('outcome')=='not_found' for x in outcomes):retry='not_found'
    else:retry='needs_review'
   with db() as c:c.execute('UPDATE scrape_jobs SET status=?,error=?,details=?,updated=?,retry_kind=? WHERE id=?',(remote['status'],remote.get('error') or '', '; '.join(details),time.time(),retry,job['id']))
@@ -1615,7 +1617,10 @@ class Handler(BaseHTTPRequestHandler):
    elif path=='/api/folder':
     p=Path(a['path']).expanduser().resolve()
     if not p.is_dir():raise ValueError('目录不存在')
-    if str(p) not in [policy['path'] for policy in LIBRARIES.policies()]:LIBRARIES.save({'path':str(p)})
+    if any(p==Path(policy['path']) for policy in LIBRARIES.policies()):
+     return self.send({'error':'该目录已经导入。如有新增文件，请使用「扫描」。'},status=409)
+    if LOCK.locked():return self.send({'error':'有扫描正在进行，请稍后重试导入。'},status=409)
+    LIBRARIES.save({'path':str(p)})
     threading.Thread(target=scan,daemon=True).start()
    elif path=='/api/remove-folder':
     LIBRARIES.remove(a['path'])

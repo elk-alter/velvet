@@ -7,7 +7,7 @@ import datetime
 from .block import classify_block
 from dataclasses import dataclass
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
+from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler, proxy_bypass
 from urllib.parse import urlparse
 
 
@@ -171,6 +171,10 @@ def fetch_bytes(url, proxy='', headers=None, limit=8_000_000, with_status=False,
     except (URLError, OSError) as exc:
         underlying = exc.reason if isinstance(exc, URLError) else exc
         reason = 'timeout' if isinstance(underlying, (TimeoutError, socket.timeout)) else 'dns' if isinstance(underlying, socket.gaierror) else 'tls' if isinstance(underlying, ssl.SSLError) else 'network'
+        if (isinstance(underlying, ConnectionRefusedError)
+                and urlparse(proxy).hostname in ('127.0.0.1', 'localhost', '::1')
+                and not proxy_bypass(parsed.netloc)):
+            raise RequestError('本机刮削代理拒绝连接', reason='proxy_unreachable') from None
         raise RequestError('来源网络连接失败', reason=reason) from None
 
 

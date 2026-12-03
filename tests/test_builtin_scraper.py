@@ -11,7 +11,8 @@ from unittest.mock import patch
 from pathlib import Path
 from . import ROOT
 from velvet.builtin_scraper import Engine, merge_results, validate_code, source_types
-from velvet.scrapers.compat import SearchQuery
+from velvet.scrapers.compat import SearchQuery, RequestError, fetch_bytes
+from urllib.error import URLError
 
 
 class BuiltinTests(unittest.TestCase):
@@ -96,6 +97,26 @@ class BuiltinTests(unittest.TestCase):
             self.assertEqual(other.request('metadata')['items'][0]['title'], 'Synthetic')
             with other.worker_lock:
                 pass
+
+    def test_proxy_refusal_and_direct_refusal_are_distinct(self):
+        with patch('velvet.scrapers.compat.build_opener') as opener, patch('velvet.scrapers.compat.proxy_bypass', return_value=False, create=True):
+            opener.return_value.open.side_effect = URLError(ConnectionRefusedError())
+            for proxy, expected in [('http://127.0.0.1:10808', 'proxy_unreachable'), ('', 'network')]:
+                with self.subTest(proxy=proxy), self.assertRaises(RequestError) as failure:
+                    fetch_bytes('https://example.invalid/', proxy)
+                self.assertEqual(failure.exception.reason, expected)
+
+    def test_queue_distinguishes_proxy_failure_from_no_match(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            outcomes = [{'site': 'test', 'outcome': 'failed', 'reason': 'proxy_unreachable'}]
+            engine = Engine(tmp, lambda: {}, lambda code: ({}, outcomes))
+            task = engine.request('tasks', {'type': 'scrape', 'number': 'ABC-123'})
+            row = self.wait(engine, task['id'])
+            self.assertEqual(row['status'], 'failed')
+            self.assertIn('代理', row['error'])
+            self.assertNotIn('未匹配', row['error'])
+            self.assertEqual(row['result']['outcomes'], outcomes)
+            self.assertEqual(engine.request('metadata')['total'], 0)
 
     def test_recovery_and_failure(self):
         with tempfile.TemporaryDirectory() as tmp:
