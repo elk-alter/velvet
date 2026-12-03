@@ -447,3 +447,5 @@ dialog::backdrop { background: #121b335e; backdrop-filter: blur(4px); }
   .managerBody .catalogEditorRow label { margin: 0; }
   #topPagination .pageNumbers { order: initial; flex-basis: auto; }
 }
+
+.privacyMode.privacyText .historyMediaTitle { visibility: hidden; }

@@ -319,11 +319,13 @@ class LibraryQuery:
  FROM videos v JOIN browse_projection p ON p.video_id=v.id AND p.visible=1 JOIN media_links l ON l.video_id=v.id
  )"""
 
+    RESUMABLE_PART="COALESCE(vf.missing,0)=0 AND COALESCE(vf.watched,0)=0 AND vf.position>0 AND vf.history_hidden=0"
+
     def matching(self,criteria):
         def member(condition):
             return 'EXISTS(SELECT 1 FROM media_links lf JOIN videos vf ON vf.id=lf.video_id JOIN browse_projection pf ON pf.video_id=vf.id AND pf.visible=1 WHERE lf.movie_key=v.movie_key AND lf.version_key=v.version_key AND ('+condition+'))'
         where=['v.all_missing='+('1' if criteria['mode']=='missing' else '0')];args=[]
-        for key,column in [('favorite','v.movie_favorite'),('unwatched','NOT v.all_watched'),('recent','(v.max_position>0 AND NOT v.all_watched)')]:
+        for key,column in [('favorite','v.movie_favorite'),('unwatched','NOT v.all_watched'),('recent',member(self.RESUMABLE_PART))]:
             if criteria['mode']==key:where.append(column)
         if criteria['q']:
             metadata="instr(fold(COALESCE(pf.title,'')||' '||COALESCE(vf.code,'')||' '||COALESCE(vf.actors,'')||' '||COALESCE(vf.studio,'')||' '||COALESCE(vf.tags,'')||' '||COALESCE(vf.auto_tags,'')),?)>0"
@@ -422,13 +424,20 @@ class LibraryQuery:
             c.executemany('INSERT INTO cached_covers VALUES(?)',((vid,) for vid in covers))
         order='all_missing,preference_rank,preferred DESC,min_height DESC,total_size DESC,version_key'
         fields='movie_key,version_key,resume_id,display_title,part_count,total_size,collection_root,collection_count,movie_mtime,rating,total_duration'
+        source_fields=fields
+        if criteria['mode']=='recent':
+            part=("SELECT vf.id FROM media_links lf JOIN videos vf ON vf.id=lf.video_id "
+                  "JOIN browse_projection pf ON pf.video_id=vf.id AND pf.visible=1 "
+                  "WHERE lf.movie_key=v.movie_key AND lf.version_key=v.version_key AND "+
+                  self.RESUMABLE_PART+" ORDER BY vf.last_played_at DESC,lf.part_no,vf.id LIMIT 1")
+            source_fields=fields.replace('resume_id','('+part+') AS resume_id')
         grouped=criteria['collections']=='on' and not criteria['collection']
         key="CASE WHEN collection_root!='' AND collection_count>1 THEN 'collection:'||collection_id(collection_root) ELSE 'movie:'||movie_key END" if grouped else "'movie:'||movie_key"
         sql=self.QUERY_CTE+f""",
-            ranked AS (SELECT {fields},ROW_NUMBER() OVER(PARTITION BY movie_key ORDER BY {order}) AS chosen
+            ranked AS (SELECT {source_fields},ROW_NUMBER() OVER(PARTITION BY movie_key ORDER BY {order}) AS chosen
                        FROM browse_version_rows v WHERE version_count>1 AND ({where})),
             matched AS (SELECT {fields} FROM ranked WHERE chosen=1
-                        UNION ALL SELECT {fields} FROM browse_version_rows v WHERE version_count=1 AND ({where}))
+                        UNION ALL SELECT {source_fields} FROM browse_version_rows v WHERE version_count=1 AND ({where}))
             SELECT {fields},{key} AS card_key FROM matched"""
         c.execute('CREATE TEMP TABLE browse_matches AS '+sql,[*args,*args])
 

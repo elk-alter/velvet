@@ -95,7 +95,7 @@ with db() as c:
  c.execute('CREATE TABLE IF NOT EXISTS duplicate_choices(group_key TEXT PRIMARY KEY,preferred_id INTEGER)')
  c.execute('CREATE TABLE IF NOT EXISTS scrape_jobs(id INTEGER PRIMARY KEY,code TEXT,remote_id INTEGER,status TEXT,error TEXT DEFAULT "",details TEXT DEFAULT "",created REAL,updated REAL)')
  fields={r[1] for r in c.execute('PRAGMA table_info(videos)')}
- for name,definition in {'code':'TEXT DEFAULT ""','actors':'TEXT DEFAULT ""','studio':'TEXT DEFAULT ""','date':'TEXT DEFAULT ""','plot':'TEXT DEFAULT ""','width':'INTEGER DEFAULT 0','height':'INTEGER DEFAULT 0','codec':'TEXT DEFAULT ""','missing':'INTEGER DEFAULT 0','watched':'INTEGER DEFAULT 0','rating':'INTEGER DEFAULT 0','source':'TEXT DEFAULT "filename"','scraped':'REAL DEFAULT 0','manual':'INTEGER DEFAULT 0','censor_override':'TEXT DEFAULT "auto"','file_hash':'TEXT DEFAULT ""','hash_stamp':'TEXT DEFAULT ""','locked_fields':'TEXT DEFAULT "[]"','amane_snapshot':'TEXT DEFAULT "{}"','cover_origin':'TEXT DEFAULT ""','poster_origin':'TEXT DEFAULT ""','source_tags':'TEXT DEFAULT ""','amane_id':'INTEGER DEFAULT 0','auto_tags':'TEXT DEFAULT ""','tag_reasons':'TEXT DEFAULT "{}"','metadata_stamp':'TEXT DEFAULT ""','position':'REAL DEFAULT 0'}.items():
+ for name,definition in {'code':'TEXT DEFAULT ""','actors':'TEXT DEFAULT ""','studio':'TEXT DEFAULT ""','date':'TEXT DEFAULT ""','plot':'TEXT DEFAULT ""','width':'INTEGER DEFAULT 0','height':'INTEGER DEFAULT 0','codec':'TEXT DEFAULT ""','missing':'INTEGER DEFAULT 0','watched':'INTEGER DEFAULT 0','rating':'INTEGER DEFAULT 0','source':'TEXT DEFAULT "filename"','scraped':'REAL DEFAULT 0','manual':'INTEGER DEFAULT 0','censor_override':'TEXT DEFAULT "auto"','file_hash':'TEXT DEFAULT ""','hash_stamp':'TEXT DEFAULT ""','locked_fields':'TEXT DEFAULT "[]"','amane_snapshot':'TEXT DEFAULT "{}"','cover_origin':'TEXT DEFAULT ""','poster_origin':'TEXT DEFAULT ""','source_tags':'TEXT DEFAULT ""','amane_id':'INTEGER DEFAULT 0','auto_tags':'TEXT DEFAULT ""','tag_reasons':'TEXT DEFAULT "{}"','metadata_stamp':'TEXT DEFAULT ""','position':'REAL DEFAULT 0','last_played_at':'REAL NOT NULL DEFAULT 0','history_hidden':'INTEGER NOT NULL DEFAULT 0'}.items():
   if name not in fields:c.execute(f'ALTER TABLE videos ADD COLUMN {name} {definition}')
 with db() as c:
  job_fields={r[1] for r in c.execute('PRAGMA table_info(scrape_jobs)')}
@@ -1213,6 +1213,15 @@ class Handler(BaseHTTPRequestHandler):
     return self.send({},status=404)
    if path=='/api/library/lookup':return self.send(BROWSE.lookup(parse_qs(urlparse(self.path).query).get('code',[''])[0]))
    if path=='/api/library/relationship-options':return self.send(BROWSE.relationship_options(parse_qs(urlparse(self.path).query).get('q',[''])[0]))
+   if path=='/api/playback-history':
+    BROWSE.refresh()
+    with db() as c:
+     rows=c.execute("""SELECT v.id,p.title,p.resolution_label,v.position,v.last_played_at,v.watched,l.part_no
+       FROM videos v JOIN browse_projection p ON p.video_id=v.id AND p.visible=1
+       LEFT JOIN media_links l ON l.video_id=v.id
+       WHERE COALESCE(v.missing,0)=0 AND v.history_hidden=0 AND (v.last_played_at>0 OR v.position>0)
+       ORDER BY v.last_played_at DESC,v.id DESC LIMIT 50""").fetchall()
+    return self.send({'items':[dict(row) for row in rows]})
    if path=='/api/library/query-progress':return self.send(BROWSE.progress())
    if path=='/api/library/query-revision':return self.send(BROWSE.revision(parse_qs(urlparse(self.path).query).get('quality',[''])[0]))
    if path=='/api/library/facets':
@@ -1846,8 +1855,21 @@ class Handler(BaseHTTPRequestHandler):
       (DATA/f"{old['id']}-cover.jpg").unlink(missing_ok=True)
      tags,reasons=classify(dict(old)|updates);updates.update(auto_tags=tags,tag_reasons=reasons)
      c.execute('UPDATE videos SET '+','.join(k+'=?' for k in updates)+' WHERE id=?',[*updates.values(),int(a['id'])])
+   elif path=='/api/playback-history':
+    ident=a.get('id');action=a.get('action')
+    if type(ident) is not int or not 0<ident<2**63 or action not in ('hide','reset'):
+     raise ValueError('观看记录操作无效')
+    BROWSE.refresh()
+    with db() as c:
+     field='history_hidden=1' if action=='hide' else 'position=0'
+     changed=c.execute('UPDATE videos SET '+field+' WHERE id=? AND missing=0 AND EXISTS(SELECT 1 FROM browse_projection WHERE video_id=? AND visible=1)',(ident,ident)).rowcount
+     if not changed:raise ValueError('该分段已不在当前片库')
    elif path=='/api/progress':
-    with db() as c:c.execute('UPDATE videos SET position=?,watched=CASE WHEN ? THEN 1 ELSE watched END WHERE id=?',(max(0,float(a['position'])),bool(a.get('ended')),int(a['id'])))
+    position=max(0,float(a['position']));ended=bool(a.get('ended'))
+    played=position>0 or ended
+    with db() as c:
+     c.execute('UPDATE videos SET position=?,watched=CASE WHEN ? THEN 1 ELSE watched END,last_played_at=CASE WHEN ? THEN MAX(last_played_at,?) ELSE last_played_at END,history_hidden=CASE WHEN ? THEN 0 ELSE history_hidden END WHERE id=?',
+               (position,ended,played,time.time(),played,int(a['id'])))
    elif path=='/api/play':
     if NAS:raise ValueError('NAS 模式请使用浏览器播放，或通过 SMB 在电脑播放器打开原文件')
     row=self.video(a['id'])
