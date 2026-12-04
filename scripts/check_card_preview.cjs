@@ -1,0 +1,47 @@
+const assert=require('node:assert/strict');
+const {chromium}=require('playwright');
+(async()=>{
+ const b=await chromium.launch({channel:process.env.VELVET_BROWSER_CHANNEL||'msedge',headless:true});
+ try{
+ const p=await b.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});p.setDefaultTimeout(5000);
+ await p.addInitScript(()=>{window.ptr=[];addEventListener('pointerdown',e=>ptr.push(e.pointerType),true)});
+ const t=n=>'/preview-synthetic-'+n+'.svg'; const svg='<svg xmlns="http://www.w3.org/2000/svg" width="80" height="50"><rect width="80" height="50" fill="blue"/></svg>';
+ const releases=[];let hold=0, obsoleteImageRequests=0;
+ await p.route('**/api/video-artwork/*',async r=>{const n=+r.request().url().split('/').pop();if(hold===n)await new Promise(ok=>releases.push(ok));try{await r.fulfill({json:{items:[{kind:'still',url:t(n),label:'Synthetic '+n}],stills:1,screenshots:0}})}catch(err){}});
+ await p.route('**/preview-synthetic-*.svg',async r=>{if(r.request().url().endsWith(t(2))&&hold===2)obsoleteImageRequests++;await r.fulfill({contentType:'image/svg+xml',body:svg})});
+ await p.route('**/thumb/*.jpg',r=>r.fulfill({contentType:'image/svg+xml',body:svg}));
+ await p.goto('http://127.0.0.1:'+process.env.VELVET_TEST_PORT+'');
+ const card=id=>p.locator('#grid .movieCard[data-video-id="'+id+'"]');
+ const preview=id=>card(id).getByRole('button',{name:/预览/});
+ const box=p.locator('#artworkLightbox'), img=p.locator('#artworkLightboxImage'), detail=p.locator('#detail');
+ await p.locator('#q').fill('Input Demo 01');await card(1).locator('.picture').tap();await detail.waitFor({state:'visible'});
+ await p.waitForFunction(()=>document.querySelector('#shots img')?.getAttribute('src')==='/preview-synthetic-1.svg');
+ await p.keyboard.press('Escape');await detail.waitFor({state:'hidden'});
+ await p.locator('#q').fill('Input Demo 02');await preview(2).waitFor();
+ const size=await preview(2).boundingBox();assert.ok(size.width>=24&&size.height>=24);
+ await preview(2).tap();await box.waitFor({state:'visible'});assert.equal(await img.getAttribute('src'),t(2));assert.equal(await detail.isVisible(),false);
+ await p.keyboard.press('Escape');await box.waitFor({state:'hidden'});
+ await p.waitForFunction(()=>document.activeElement.matches('[data-video-id="2"] .cardPreviewAction'));
+ await p.locator('#q').fill('Input Demo');await preview(1).waitFor();
+ hold=2;await preview(2).tap();for(let i=0;!releases.length&&i<20;i++)await p.waitForTimeout(50);assert.equal(releases.length,1);
+ await preview(1).tap();await box.waitFor({state:'visible'});assert.equal(await img.getAttribute('src'),t(1));
+ releases.shift()();await p.waitForTimeout(250);assert.equal(await img.getAttribute('src'),t(1));
+ await p.keyboard.press('Escape');await box.waitFor({state:'hidden'});
+ await p.locator('#q').fill('Input Demo 02');await preview(2).waitFor();
+ hold=2;await preview(2).tap();for(let i=0;!releases.length&&i<20;i++)await p.waitForTimeout(50);assert.equal(releases.length,1);
+ await p.locator('.privacyToggle:visible').first().tap();await p.waitForFunction(()=>document.documentElement.classList.contains('privacyMode'));
+ releases.shift()();await p.waitForTimeout(350);assert.equal(await box.isVisible(),false);assert.equal(await img.getAttribute('src'),null);assert.equal(obsoleteImageRequests,0);
+ hold=0;await p.locator('.privacyToggle:visible').first().tap();
+ await p.getByRole('button',{name:'选择视频',exact:true}).tap();assert.equal(await preview(2).count(),0);
+ const chk=card(2).getByRole('checkbox');await chk.tap();assert.equal(await chk.isChecked(),true);assert.equal(await detail.isVisible(),false);
+ assert.ok((await p.evaluate(()=>ptr)).includes('touch'));
+ const desktop=await b.newPage({viewport:{width:1024,height:720}});desktop.setDefaultTimeout(5000);
+ await desktop.goto('http://127.0.0.1:'+process.env.VELVET_TEST_PORT);
+ const open=desktop.locator('#grid [data-video-id="2"] .movieCardOpen');await open.press('Enter');
+ await desktop.locator('#detail[open]').waitFor();await desktop.keyboard.press('Escape');
+ await desktop.waitForFunction(()=>document.activeElement.matches('[data-video-id="2"] .movieCardOpen'));
+ await desktop.keyboard.press('Tab');assert.equal(await desktop.evaluate(()=>document.activeElement.className),'cardPreviewAction');
+ console.log('Desktop: title button Enter, Escape focus restore and Tab to preview passed');
+ console.log('390px touch: correct card artwork after other detail, 24px+ target, focus restore, delayed superseded request, privacy during delayed request, selection isolation passed');
+ }finally{await b.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

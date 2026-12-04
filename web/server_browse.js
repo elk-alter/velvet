@@ -49,7 +49,7 @@ const serverBrowse=(()=>{
   setTimeout(poll,400);
  }
  function busy(value,failed=false){showLoadingProgress(value);pending=value;queryFailed=failed;$('grid').setAttribute('aria-busy',String(value));const chooser=document.querySelector('button[onclick="choosePage()"]');if(chooser)chooser.disabled=value||failed||!data?.items.length;document.querySelectorAll('#grid input[type=checkbox]').forEach(input=>input.disabled=value||failed)}
- function stopPreviews(){if(typeof stopCardPreview==='function')document.querySelectorAll('#grid .movieCard .picture').forEach(stopCardPreview)}
+ function stopPreviews(){if(typeof cancelCardArtwork==='function')cancelCardArtwork();if(typeof stopCardPreview==='function')document.querySelectorAll('#grid .movieCard .picture').forEach(stopCardPreview)}
  function render(immediate=false){
   if(window.WorkflowFilters?.editing)return;
   stopPreviews();cancelMovieOpen();clearTimeout(timer);
@@ -282,7 +282,7 @@ const serverBrowse=(()=>{
   history.pushState(null,'',url);
   page=1;saveViewState();render();
  }
- function focusCard(key){document.querySelector('.movieCard[data-card-key="'+CSS.escape(key)+'"]')?.focus({preventScroll:true})}
+ function focusCard(key){const card=document.querySelector('.movieCard[data-card-key="'+CSS.escape(key)+'"]');(card?.querySelector('.movieCardOpen')||card)?.focus({preventScroll:true})}
  detail.addEventListener('close',()=>{
   if(returnCardKey)focusCard(returnCardKey);
   returnCardKey='';detailSequence=[];detailIndex=-1;

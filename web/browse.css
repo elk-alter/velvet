@@ -261,6 +261,11 @@ html.privacyMode .picture,html.privacyMode .actorPhoto,html.privacyMode .heroPor
 .versionComparison table{border-collapse:collapse;width:100%;text-align:left}
 .versionComparison th,.versionComparison td{padding:6px 8px;border-bottom:1px solid var(--line)}
 
+.movieCardOpen{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;width:100%;text-align:start;font:inherit;color:inherit;background:none;border:0;min-height:0;padding:2px 3px;overflow:hidden;text-overflow:ellipsis;white-space:normal}
+.movieCardOpen:focus-visible{outline-offset:-2px}
+.movieCard .cardPreviewAction{position:absolute;right:7px;bottom:7px;z-index:3;min-width:44px;min-height:36px;padding:4px 8px;color:white;background:#17171deb;border-color:#fff5}
+html.privacyMode .cardPreviewAction,#grid[data-selecting="true"] .cardPreviewAction{display:none}
+.artworkSingle .lightboxNav{display:none}
 #grid[data-selecting="false"] .movieCard .cardSelection{display:none}
 #grid[data-selecting="true"] .movieCard .cardSelection{opacity:1;pointer-events:auto}
 .savedFilterPanel{margin:0 0 18px}
