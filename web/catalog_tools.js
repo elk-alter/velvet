@@ -191,6 +191,7 @@ function setPrivacyText(enabled){
  document.documentElement.classList.toggle('privacyText',Boolean(enabled));
  try{localStorage.setItem('velvet-privacy-text',enabled?'on':'off')}catch(error){}
  $('privacyTextOption').checked=Boolean(enabled);
+ syncMovieCardTextPrivacy();
 }
 
 $('savedFilterSlot').insertAdjacentHTML('afterbegin',`<details class="savedFilterPanel">
@@ -213,5 +214,6 @@ window.addEventListener('storage',event=>{
   const hideText=event.newValue==='on';
   document.documentElement.classList.toggle('privacyText',hideText);
   $('privacyTextOption').checked=hideText;
+  syncMovieCardTextPrivacy();
  }
 });

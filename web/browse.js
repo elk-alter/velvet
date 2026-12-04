@@ -3,6 +3,23 @@ let activeCatalogFacet=null,videoLayout=localStorage.getItem('velvet-video-layou
 document.body.dataset.videoLayout=videoLayout;$('videoLayoutButton').textContent=videoLayout==='poster'?'海报视图':'横版视图';
 function toggleVideoLayout(){videoLayout=videoLayout==='poster'?'landscape':'poster';document.body.dataset.videoLayout=videoLayout;localStorage.setItem('velvet-video-layout-v2',videoLayout);$('videoLayoutButton').textContent=videoLayout==='poster'?'海报视图':'横版视图';render()}
 function videoImageFallback(img,id){const step=Number(img.dataset.fallback||0);if(step<2){img.dataset.fallback=step+1;img.src=step===0?'/thumb/'+id+'-cover.jpg':'/thumb/'+id+'.jpg';img.dataset.original=img.src}else img.style.visibility='hidden'}
+function syncMovieCardTextPrivacy(){
+ const masked=document.documentElement.matches('.privacyMode.privacyText');
+ const grid=$('grid');if(!grid)return;
+ for(const card of grid.querySelectorAll('.movieCard')){
+  const title=card.querySelector('.movieCardOpen'),heading=title?.closest('b');
+  const check=card.querySelector('.cardSelection input');
+  if(masked){
+   if(title&&title.dataset.unmaskedText===undefined){title.dataset.unmaskedText=title.textContent;title.textContent='打开视频'}
+   if(heading?.hasAttribute('title')){heading.dataset.unmaskedTitle=heading.getAttribute('title');heading.removeAttribute('title')}
+   if(check&&check.dataset.unmaskedLabel===undefined){check.dataset.unmaskedLabel=check.getAttribute('aria-label')||'';check.setAttribute('aria-label',card.hasAttribute('data-video-id')?'选择视频':'选择视频集')}
+  }else{
+   if(title&&title.dataset.unmaskedText!==undefined){title.textContent=title.dataset.unmaskedText;delete title.dataset.unmaskedText}
+   if(heading&&heading.dataset.unmaskedTitle!==undefined){heading.setAttribute('title',heading.dataset.unmaskedTitle);delete heading.dataset.unmaskedTitle}
+   if(check&&check.dataset.unmaskedLabel!==undefined){check.setAttribute('aria-label',check.dataset.unmaskedLabel);delete check.dataset.unmaskedLabel}
+  }
+ }
+}
 function videoCard(v,deferThumbnail=false){
  if(v._folderCollection)return `<article class="card movieCard" role="button" tabindex="0" onclick="openFolderCollection(${v.id})" onkeydown="activateMovieCard(event,this)"><div class="picture collectionMosaic">${v._folderCollection.slice(0,4).map((episode,index)=>`<div class="collectionTile"><span>${String(index+1).padStart(2,'0')}</span><img loading="lazy" src="/thumb/${episode.id}-cover.jpg" alt="" onerror="collectionImageFallback(this,${episode.id})"></div>`).join('')}<span class="collectionCount">${v._folderCollection.length} 集</span></div><div class="info"><div class="movieCode">视频集</div><b>${esc(v.title)}</b><small class="movieActors">${v._folderCollection.length} 个条目 · 点击选择分集</small></div></article>`;
  const src='/thumb/'+v.id+(videoLayout==='poster'?'-poster':'-cover')+'.jpg';

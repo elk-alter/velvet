@@ -277,9 +277,10 @@ html.privacyMode .cardPreviewAction,#grid[data-selecting="true"] .cardPreviewAct
 .privacyMode .catalogPortrait{visibility:hidden}
 .customCollectionCover .collectionTile{grid-column:1/-1;grid-row:1/-1}
 .customCollectionCover .collectionTile span{display:none}
-.privacyMode.privacyText :is(.path,.movieCard .info>b,.movieCode>span:first-child,.collectionTitle,#heading,
+.privacyMode.privacyText :is(.path,.movieCode>span:first-child,.collectionTitle,#heading,
  #filmSummary h2,.filmEyebrow,.actorHero h2,.categoryCard strong,.diskFile strong,
  #pagedCollectionHeader h3,#collectionCoverChoice,.moviePartButton strong,.catalogActorSamples,
  #catalogTagPreview li strong,.emptyFilterDescription){visibility:hidden}
+.privacyMode.privacyText .movieCard .info>b:not(:has(.movieCardOpen)){visibility:hidden}
 .privacyMode.privacyText :is(#q,#diskRoot,#diskTarget,input[data-index]){color:transparent;caret-color:var(--text)}
 @media(max-width:600px){.catalogEditorRow{grid-template-columns:minmax(0,1fr)}}

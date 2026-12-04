@@ -152,6 +152,7 @@ const serverBrowse=(()=>{
   $('grid').setAttribute('aria-busy','false');
   if(data.items.length)$('grid').innerHTML=data.items.map(item=>item.kind==='collection'?collectionCard(item):videoCard(item,true)).join('');
   else drawEmptyGrid();
+  if(typeof syncMovieCardTextPrivacy==='function'&&document.documentElement?.matches?.('.privacyMode.privacyText'))syncMovieCardTextPrivacy();
   observeThumbnails();renderCriteria();
   const summary=data.summary;$('stats').innerHTML=[[summary.movies,'部作品'],[summary.favorites,'个收藏'],(summary.bytes/1073741824).toFixed(1)+' GB',summary.unwatched].map((item,i)=>{const value=Array.isArray(item)?item[0]:item,label=Array.isArray(item)?item[1]:i===2?'总容量':'部尚未观看';return `<div class="stat"><b>${value}</b><small>${label}</small></div>`}).join('');
   $('clearFiltersButton').hidden=!activeTags.size&&[['q',''],['length','all'],['vrFilter',''],['censorFilter',''],['domesticFilter',''],['amateurFilter',''],['resolution','0'],['tag',''],['excludeTag',''],['actor',''],['studio',''],['scrapeState',''],['reviewFilter','']].every(([id,value])=>$(id).value===value);
