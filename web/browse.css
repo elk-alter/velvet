@@ -261,6 +261,11 @@ html.privacyMode .picture,html.privacyMode .actorPhoto,html.privacyMode .heroPor
 .versionComparison table{border-collapse:collapse;width:100%;text-align:left}
 .versionComparison th,.versionComparison td{padding:6px 8px;border-bottom:1px solid var(--line)}
 
+.movieCardOpen{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;width:100%;text-align:start;font:inherit;color:inherit;background:none;border:0;min-height:0;padding:2px 3px;overflow:hidden;text-overflow:ellipsis;white-space:normal}
+.movieCardOpen:focus-visible{outline-offset:-2px}
+.movieCard .cardPreviewAction{position:absolute;right:7px;bottom:7px;z-index:3;min-width:44px;min-height:36px;padding:4px 8px;color:white;background:#17171deb;border-color:#fff5}
+html.privacyMode .cardPreviewAction,#grid[data-selecting="true"] .cardPreviewAction{display:none}
+.artworkSingle .lightboxNav{display:none}
 #grid[data-selecting="false"] .movieCard .cardSelection{display:none}
 #grid[data-selecting="true"] .movieCard .cardSelection{opacity:1;pointer-events:auto}
 .savedFilterPanel{margin:0 0 18px}
@@ -272,9 +277,10 @@ html.privacyMode .picture,html.privacyMode .actorPhoto,html.privacyMode .heroPor
 .privacyMode .catalogPortrait{visibility:hidden}
 .customCollectionCover .collectionTile{grid-column:1/-1;grid-row:1/-1}
 .customCollectionCover .collectionTile span{display:none}
-.privacyMode.privacyText :is(.path,.movieCard .info>b,.movieCode>span:first-child,.collectionTitle,#heading,
+.privacyMode.privacyText :is(.path,.movieCode>span:first-child,.collectionTitle,#heading,
  #filmSummary h2,.filmEyebrow,.actorHero h2,.categoryCard strong,.diskFile strong,
  #pagedCollectionHeader h3,#collectionCoverChoice,.moviePartButton strong,.catalogActorSamples,
  #catalogTagPreview li strong,.emptyFilterDescription){visibility:hidden}
+.privacyMode.privacyText .movieCard .info>b:not(:has(.movieCardOpen)){visibility:hidden}
 .privacyMode.privacyText :is(#q,#diskRoot,#diskTarget,input[data-index]){color:transparent;caret-color:var(--text)}
 @media(max-width:600px){.catalogEditorRow{grid-template-columns:minmax(0,1fr)}}

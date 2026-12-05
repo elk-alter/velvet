@@ -1327,10 +1327,10 @@ class Handler(BaseHTTPRequestHandler):
        except ValueError:source=None
      if not source:return self.send({'state':'offline','tracks':[],'external':False} if path=='/api/playback-info' else {},status=200 if path=='/api/playback-info' else 404)
      if path=='/api/playback-info':return self.send(playback_info(source)|{'external':not (NAS or viewer)})
-     kind=query.get('track',[''])[0]
-     track=subtitle_files(source).get(kind)
+     track_id=query.get('track',[''])[0]
+     track=subtitle_files(source,include_tagged=track_id not in ('srt','vtt')).get(track_id)
      if not track:return self.send({},status=404)
-     return self.send(read_subtitle(track,kind),'text/vtt; charset=utf-8')
+     return self.send(read_subtitle(track,track.suffix.lower()[1:]),'text/vtt; charset=utf-8')
    if path.startswith('/media/'):
     ident=path.rsplit('/',1)[-1]
     with LEASES.hold('playback',resources=video_resources(db,[ident])):

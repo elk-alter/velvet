@@ -1,11 +1,14 @@
 """Read-only directory browsing and playback companion access."""
 import ctypes
+import hashlib
 import mimetypes
 import os
 import re
 import stat
 from pathlib import Path
+from .media_companions import owners
 from .organization_preflight import no_links
+from .storage_inventory import EXTENSIONS
 
 
 def directory_roots(server_mode):
@@ -105,17 +108,50 @@ def playback_state(path):
     return 'ready'
 
 
-def subtitle_files(video):
+SUBTITLE_EXTENSIONS = ('.vtt', '.srt')
+SUBTITLE_DIRECTORY_LIMIT = 10_000
+SUBTITLE_TRACK_LIMIT = 32
+
+
+def usable_subtitle(candidate):
+    try:
+        info = candidate.lstat()
+    except OSError:
+        return False
+    return (stat.S_ISREG(info.st_mode) and not getattr(info, 'st_file_attributes', 0) & 1024
+            and info.st_size <= 2_000_000)
+
+
+def subtitle_files(video, *, include_tagged=True):
     video = no_links(video)
-    candidates = (video.with_suffix('.vtt'), video.with_suffix('.srt'))
-    tracks = {}
-    for candidate in candidates:
-        try:
-            info = candidate.lstat()
-        except OSError:
-            continue
-        if stat.S_ISREG(info.st_mode) and not getattr(info,'st_file_attributes',0)&1024 and info.st_size<=2_000_000:
-            tracks[candidate.suffix[1:]] = candidate
+    tracks = {ext[1:]: path for ext in SUBTITLE_EXTENSIONS
+              if usable_subtitle(path := video.with_suffix(ext))}
+    if not include_tagged:
+        return tracks
+
+    # Resolve ownership across this directory, never by a path supplied as a track ID.
+    # If we cannot check the whole directory, keep only the legacy exact-stem tracks.
+    candidates, videos = [], [video]
+    prefix = video.stem.casefold() + '.'
+    try:
+        with os.scandir(video.parent) as siblings:
+            for number, sibling in enumerate(siblings):
+                if number >= SUBTITLE_DIRECTORY_LIMIT:
+                    return tracks
+                path = video.parent / sibling.name
+                extension = path.suffix.lower()
+                if extension in EXTENSIONS and path.name != video.name and sibling.is_file(follow_symlinks=False):
+                    videos.append(path)
+                elif extension in SUBTITLE_EXTENSIONS and path.stem.casefold().startswith(prefix):
+                    candidates.append(path)
+    except OSError:
+        return tracks
+    for path in sorted(candidates, key=lambda file: (file.name.casefold(), file.name)):
+        if owners(path, videos) == [video] and usable_subtitle(path):
+            track_id = 'sidecar-' + hashlib.sha256(os.fsencode(path.name)).hexdigest()
+            tracks[track_id] = path
+            if len(tracks) >= SUBTITLE_TRACK_LIMIT:
+                break
     return tracks
 
 

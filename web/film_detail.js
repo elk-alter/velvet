@@ -48,14 +48,62 @@ async function loadIdentification(){
  }catch(error){if(!request.signal.aborted&&generation===detailGeneration)identification.textContent='暂时无法读取编号识别依据，仍可手动填写编号。'}
 }
 const imageDialog=document.createElement('dialog');imageDialog.id='artworkLightbox';imageDialog.setAttribute('aria-labelledby','artworkLightboxTitle');imageDialog.innerHTML=workflowHeader('artworkLightboxTitle','图片预览','closeArtworkLightbox()')+'<div class="dialogBody"><img id="artworkLightboxImage" alt=""></div><div class="lightboxNav"><button onclick="moveArtwork(-1)" aria-label="上一张">← 上一张</button><button onclick="moveArtwork(1)" aria-label="下一张">下一张 →</button></div>';document.body.append(imageDialog);
-let lightboxIndex=0,lightboxOpener;
-imageDialog.addEventListener('close',()=>{if(lightboxOpener?.isConnected)lightboxOpener.focus({preventScroll:true})});
+let lightboxIndex=0,lightboxOpener,lightboxItems=[],lightboxFromCard=false,cardArtworkRequest=null;
+imageDialog.addEventListener('close',()=>{
+ if(imageDialog.open)return;
+ $('artworkLightboxImage').removeAttribute('src');
+ lightboxItems=[];lightboxFromCard=false;
+ const opener=lightboxOpener;
+ lightboxOpener=null;
+ if(opener?.isConnected){
+  const target=opener.getClientRects().length?opener:opener.closest('.movieCard')?.querySelector('.movieCardOpen');
+  target?.focus({preventScroll:true});
+ }
+});
 function closeArtworkLightbox(){imageDialog.close()}
-function openArtwork(index){lightboxIndex=index;const item=filmArtwork[index];if(!item)return;$('artworkLightboxImage').src=item.url;$('artworkLightboxImage').alt=item.label;$('artworkLightboxTitle').textContent=item.label+' · '+(index+1)+' / '+filmArtwork.length;if(!imageDialog.open){lightboxOpener=document.activeElement;imageDialog.showModal()}}
-function moveArtwork(delta){if(filmArtwork.length)openArtwork((lightboxIndex+delta+filmArtwork.length)%filmArtwork.length)}
+function showArtwork(items,index,opener,fromCard=false){
+ const item=items[index];if(!item)return;
+ lightboxItems=items;lightboxIndex=index;lightboxFromCard=fromCard;
+ imageDialog.classList.toggle('artworkSingle',items.length<=1);
+ $('artworkLightboxImage').src=item.url;$('artworkLightboxImage').alt=item.label;
+ $('artworkLightboxTitle').textContent=item.label+' · '+(index+1)+' / '+items.length;
+ if(!imageDialog.open){lightboxOpener=opener;imageDialog.showModal()}
+}
+function openArtwork(index){showArtwork(filmArtwork,index,document.activeElement)}
+function moveArtwork(delta){
+ if(lightboxItems.length>1)showArtwork(lightboxItems,(lightboxIndex+delta+lightboxItems.length)%lightboxItems.length,lightboxOpener,lightboxFromCard)
+}
+function cancelCardArtwork(){
+ cardArtworkRequest?.abort();cardArtworkRequest=null;
+ if(lightboxFromCard&&imageDialog.open){
+  $('artworkLightboxImage').removeAttribute('src');imageDialog.close();
+ }
+}
+async function previewCardArtwork(event,button,id){
+ event.stopPropagation();
+ const available=()=>button.isConnected&&!detail.open&&!document.documentElement.classList.contains('privacyMode')&&button.closest('#grid')?.dataset.selecting!=='true';
+ if(!available())return;
+ cancelCardArtwork();
+ if(typeof stopCardPreview==='function')stopCardPreview(button.closest('.picture'));
+ const request=cardArtworkRequest=new AbortController(),{signal}=request;
+ const current=()=>!signal.aborted&&cardArtworkRequest===request&&available();
+ button.setAttribute('aria-busy','true');
+ const clear=()=>button.removeAttribute('aria-busy');
+ signal.addEventListener('abort',clear,{once:true});
+ try{
+  const response=await fetch('/api/video-artwork/'+id,{signal});
+  if(!response.ok)throw Error('artwork unavailable');
+  const {items}=await response.json();
+  if(!current())return;
+  const shots=items.filter(item=>item?.kind==='still'||item?.kind==='screenshot');
+  if(shots.length)showArtwork(shots,0,button,true);
+  else toast('暂无可预览的剧照或截图');
+ }catch(error){if(current())toast('暂时无法读取预览图片')}
+ finally{if(cardArtworkRequest===request){cardArtworkRequest=null;clear()}}
+}
 imageDialog.addEventListener('keydown',event=>{if(event.key==='ArrowLeft'){event.preventDefault();moveArtwork(-1)}if(event.key==='ArrowRight'){event.preventDefault();moveArtwork(1)}});
 const previousOpenVideo=openVideo;
-openVideo=async function(id,exact=false){if(window.serverBrowse)return serverBrowse.openMovie(id,exact,showMovieDetail);return showMovieDetail(id,exact)};
+openVideo=async function(id,exact=false){cancelCardArtwork();if(window.serverBrowse)return serverBrowse.openMovie(id,exact,showMovieDetail);return showMovieDetail(id,exact)};
 function showMovieDetail(id,exact=false){
  FilmPlayback.reset();identificationRequest?.abort();identification.textContent='';previousOpenVideo(id,exact,false);clearTimeout(artworkPollTimer);artworkPollRounds=0;const generation=++detailGeneration;editor.open=false;saveButton.hidden=true;saveButton.disabled=false;playbackSection.hidden=true;artworkFilter='all';filmArtwork=[];
  const v=selected;
