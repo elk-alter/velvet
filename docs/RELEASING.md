@@ -30,6 +30,10 @@ gh release create v0.1.0-alpha.2 dist/velvet-0.1.0-alpha.2-source.zip dist/SHA25
 
 Windows ZIP 使用同一提交的归档内容，附 `Install-Velvet.cmd`。将 `*-windows.zip` 和校验和纳入 beta.1 附件。Windows CI 解压安装包，在临时目录验证安装、旧资料迁移、服务启停及回滚。源码和 Windows ZIP 均依赖系统提供 Python 与可选 FFmpeg，安装依赖通过 Python 包源或预备的 wheel 目录取得。公开附件在上传前仍须检查运行数据、私人图片、本机路径和凭据。 [Windows 安装](DEPLOYMENT.md#windows-安装与升级)
 
+## 公开发行核验
+
+预发行版以指定版本为准，不用通用 Releases 列表的首条或 `/releases/latest` 判断是否发布。用未登录视角打开 `/releases/tag/<tag>` 和 `/releases/expanded_assets/<tag>`，确认版本说明、预发行标识和三件附件（Windows ZIP、源码 ZIP、SHA256SUMS.txt）均可访问。按标签核对提交；如为附注标签，解引用到提交。核对三件附件的 SHA-256 与验收构建一致；页面未给摘要时，下载后本地计算。不把草稿、源码推送或仅有标签计为已发布。对外交付用该版本的直接链接。
+
 ## 升级及回滚
 
 按 [部署与升级](DEPLOYMENT.md) 停止任务并保存完整数据目录。源码应解压到新目录，保持旧程序可回滚，显式将 VELVET_DATA 指向新版本的数据副本。不要覆盖或上传运行数据。升级后检查健康版本、媒体库数量、任务、图片和偏好；数据库迁移不应假定能被旧程序反向兼容，回滚应恢复升级前的数据快照。

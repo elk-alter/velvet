@@ -1,6 +1,6 @@
 # Velvet 开发接力
 
-2026-12-05：[Beta.2 已预发布](https://github.com/elk-alter/velvet/releases/tag/v0.1.0-beta.2)，提交 `2e6f9f5`。Beta.3 候选合入公开基线和 Windows CI 的 FFmpeg 修复；运行代码与先前 Beta.3 候选一致。当前源码版本号沿用 Beta.2，未冻结 Beta.3。下一步从已发布 Beta.2 演练隔离升级及回滚，另验实际 Windows 安装包。日用安装未变，Beta.4 暂缓。
+2026-12-05：[Beta.2 已预发布](https://github.com/elk-alter/velvet/releases/tag/v0.1.0-beta.2)，提交 `2e6f9f5`。Beta.3 已合入公开基线和 Windows CI 的 FFmpeg 修复。内部包 `96c107e` 已验证从公开 Beta.2 Windows 安装包升级并回滚，在解压源码包上通过 491 项 Windows 回归，另 1 项跳过。下一步补齐质量工作台和剩余发布门槛，再从最终提交构建附件；尚未推送或发布 Beta.3，日用安装未变，Beta.4 暂缓。
 
 2026-12-04：Beta.2 导入、续播、观看记录和代理诊断已合入 Beta.3。eebd7b9 增加一键按筛选重试及演员头像回退，已在维护者 Windows 日用实例部署；本地部署与 GitHub Release 分开记录，当时 GitHub 发行版本为 Beta.1。
 
