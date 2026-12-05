@@ -2,6 +2,9 @@
 
 ## beta.2 候选
 
+- `9074b95` 解压源码 Windows 全量 483 项通过、5 跳过；Windows ZIP 清装、Alpha.16 升级、启停、备份恢复及回滚通过，另用已发布 Beta.1 对应提交通过隔离升级与回滚。Edge 合成 MP4/WebM 播放、跳转、SRT/VTT、续播、离线和损坏提示通过；AVI 按钮交给系统启动接口，Windows Media Player 组件另行静音实播同编码合成片。NAS 模式回退经合成路径验证，不是实体 NAS 实测。
+- GitHub 首轮 CI 的 Linux 和 Windows 回归通过，Windows 浏览器工序因安装 FFmpeg 的 Chocolatey 源返回 503 而未运行。改为只在测试机临时目录使用固定 SHA-256 的 Windows 轮子，并在进入浏览器测试前核对所需编码器；应用和运行依赖不变。
+
 - 逐版发布：Beta.2 单独冻结，保留既有 Beta.3 候选及已安装版本。Beta.2 已复用卡片预览、文字隐私和语言后缀字幕修复；`efebe0d` 的 Windows Edge 桌面与 390px 合成检查通过预览请求切换、隐私中止、键盘焦点往返及隐私辅助名称。最终 Windows/Linux 回归、正式候选安装包验收及发布单独记账。
 
 - `ca8d193` 的候选 ZIP 通过 Windows 清装、Alpha.16 升级、启停、备份校验与恢复、回滚；未改实际片库。Windows Edge 实播合成 H.264/AAC MP4 与 VP8 WebM，首帧均成功。当前包沿用 Beta.1 标识，未到正式冻结。

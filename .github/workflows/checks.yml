@@ -45,11 +45,20 @@ jobs:
       - name: Prepare Windows browser checks
         if: runner.os == 'Windows'
         run: |
-          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
-            choco install ffmpeg --yes --no-progress
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
+          # Synthetic browser fixtures only; do not install a system-wide binary.
+          $ffmpegDir = Join-Path $env:RUNNER_TEMP 'velvet-test-ffmpeg'
+          $lock = Join-Path $env:RUNNER_TEMP 'velvet-test-ffmpeg.txt'
+          'imageio-ffmpeg==0.6.0 --hash=sha256:02fa47c83703c37df6bfe4896aab339013f62bf02c5ebf2dce6da56af04ffc0a' | Set-Content -LiteralPath $lock -Encoding utf8
+          python -m pip install --only-binary=:all: --no-deps --require-hashes --target $ffmpegDir -r $lock
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $binary = @(Get-ChildItem -LiteralPath (Join-Path $ffmpegDir 'imageio_ffmpeg/binaries') -Filter 'ffmpeg-*.exe' -File)
+          if ($binary.Count -ne 1) { throw 'Expected one test FFmpeg executable' }
+          Copy-Item -LiteralPath $binary[0].FullName -Destination (Join-Path $ffmpegDir 'ffmpeg.exe')
+          $encoders = & (Join-Path $ffmpegDir 'ffmpeg.exe') -hide_banner -encoders
+          if ($LASTEXITCODE -ne 0 -or -not ($encoders -match '\blibx264\b') -or -not ($encoders -match '\bwmv2\b')) { throw 'Test FFmpeg is missing a required encoder' }
+          $ffmpegDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           npm install --no-save --package-lock=false playwright@1.65.1
+          exit $LASTEXITCODE
       - name: Rehearse upgrade and rollback from both Alpha baselines
         if: runner.os == 'Windows'
         run: |
