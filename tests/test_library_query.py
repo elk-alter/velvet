@@ -395,6 +395,40 @@ class LibraryQueryHTTPTests(unittest.TestCase):
         (self.root/'Sample.mp4').unlink()
         self.assertEqual(self.request('/api/playback-info'+args)[1]['state'],'offline')
 
+    def test_playback_language_tracks_follow_unique_video_ownership(self):
+        (self.root/'Sample.srt').write_text('1\n00:00:00,000 --> 00:00:01,000\nLegacy cue\n',encoding='utf-8')
+        (self.root/'Sample.zh-CN.srt').write_text('1\n00:00:00,000 --> 00:00:01,000\nChinese cue\n',encoding='utf-8')
+        (self.root/'Sample.en.vtt').write_text('WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nEnglish cue\n',encoding='utf-8')
+        (self.root/'Sample.notes.srt').write_text('Unrelated',encoding='utf-8')
+        (self.root/'Sample.fr.srt').write_bytes(b'x'*2_000_001)
+        args='?'+urlencode({'id':self.ident})
+        status,data=self.request('/api/playback-info'+args)
+        self.assertEqual(status,200)
+        by_label={r['label']:r['id'] for r in data['tracks']}
+        self.assertEqual(set(by_label),{'Sample.srt','Sample.zh-CN.srt','Sample.en.vtt'})
+        self.assertEqual(by_label['Sample.srt'],'srt')
+        self.assertEqual(len(set(by_label.values())),3)
+        for label,cue in (('Sample.srt','Legacy cue'),('Sample.zh-CN.srt','Chinese cue'),('Sample.en.vtt','English cue')):
+            connection=HTTPConnection('127.0.0.1',self.server.server_port,timeout=10)
+            try:
+                connection.request('GET','/api/playback-subtitle'+args+'&'+urlencode({'track':by_label[label]}),
+                                   headers={'Host':'127.0.0.1:'+str(self.app.RUNTIME.port)})
+                response=connection.getresponse()
+                self.assertEqual(response.status,200)
+                self.assertEqual(response.headers.get_content_type(),'text/vtt')
+                payload=response.read()
+                self.assertTrue(payload.startswith(b'WEBVTT\n\n'))
+                self.assertIn(b'00:00:00.000 --> 00:00:01.000',payload)
+                self.assertIn(cue.encode(),payload)
+            finally:
+                connection.close()
+        (self.root/'Sample.zh-CN.mp4').write_bytes(b'synthetic neighbor')
+        self.assertEqual(self.request('/api/playback-subtitle'+args+'&'+urlencode({'track':by_label['Sample.zh-CN.srt']}))[0],404)
+        self.assertNotIn('Sample.zh-CN.srt',[r['label'] for r in self.request('/api/playback-info'+args)[1]['tracks']])
+        (self.root/'Sample.mkv').write_bytes(b'synthetic second format')
+        self.assertEqual(self.request('/api/playback-info'+args)[1]['tracks'],[{'id':'srt','label':'Sample.srt'}])
+
+
     def test_retry_preview_limits_submission_to_current_reviewed_scope(self):
         engine=self.app.config()['scrape_engine']
         with self.app.db() as connection:

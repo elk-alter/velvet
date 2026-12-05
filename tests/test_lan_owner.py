@@ -103,6 +103,7 @@ class LanOwnerTests(unittest.TestCase):
         for ident, filename in zip((shared, private, excluded), ('open', 'secret', 'hidden')):
             (self.app.DATA / f'{ident}.jpg').write_bytes(filename.encode())
         (folders[0] / 'open.srt').write_text('1\n00:00:00,000 --> 00:00:01,000\nFixture subtitle', encoding='utf-8')
+        (folders[0] / 'open.zh-CN.srt').write_text('1\n00:00:00,000 --> 00:00:01,000\nFixture language subtitle', encoding='utf-8')
         credentials = {'username': 'fixture-viewer', 'password': 'fixture-viewer-passphrase'}
         config = {**self.configuration, 'viewer': {**credentials, 'roots': [roots[0]]}}
         self.assertEqual(self.control({'action': 'stop'})[0], 200)
@@ -120,6 +121,10 @@ class LanOwnerTests(unittest.TestCase):
         self.assertEqual(self.request(stream, headers={'Range': 'bytes=2-5'})[2], b'2345')
         self.assertEqual(self.request(f'/thumb/{shared}-poster.jpg', headers=cookie)[2], b'open')
         self.assertIn(b'Fixture subtitle', self.request(f'/api/playback-subtitle?id={shared}&track=srt', headers=cookie)[2])
+        tracks = json.loads(self.request(f'/api/playback-info?id={shared}', headers=cookie)[2])['tracks']
+        language = next(track['id'] for track in tracks if track['label'] == 'open.zh-CN.srt')
+        self.assertIn(b'Fixture language subtitle', self.request(f'/api/playback-subtitle?id={shared}&track={language}', headers=cookie)[2])
+        self.assertEqual(self.request(f'/api/playback-subtitle?id={private}&track={language}', headers=cookie)[0], 404)
         for ident in (private, excluded):
             self.assertEqual(self.request('/api/lan/player', json.dumps({'id': ident}),
                                          headers={**cookie, 'Content-Type': 'application/json'})[0], 404)
