@@ -738,7 +738,10 @@ def _poll_scrapes():
    continue
   result=remote.get('result') or {};details=[]
   for out in result.get('outcomes',[]):
-   if out.get('outcome')=='failed':details.append(str(out.get('site',''))+': '+str(out.get('reason','unknown')))
+   if out.get('outcome')=='failed':
+    reason=str(out.get('reason','unknown'))
+    if reason=='login_required':reason+='（需要登录，请检查刮削中心的站点凭据）'
+    details.append(str(out.get('site',''))+': '+reason)
    elif out.get('outcome')=='success':details.append(str(out.get('site',''))+': '+('缓存命中' if out.get('cached') else '获取成功'))
    elif out.get('outcome')=='not_found':details.append(str(out.get('site',''))+': 未匹配')
   reasons=[x.get('reason') for x in result.get('outcomes',[]) if x.get('outcome')=='failed']

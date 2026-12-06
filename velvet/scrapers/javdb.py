@@ -32,7 +32,8 @@ def reject_login_page(html: Selector, *, url: str) -> None:
     判据取登录表单自身 (会话表单的动作地址与密码框). 公开页面 (搜索页, 有码详情页) 的导航同样带「登入」
     字样, 按文案判定会误伤; 只认动作地址则可能把带注销控件的已登录页面判成登录页.
     """
-    if html.xpath('//form[contains(@action, "user_sessions")]//input[@type="password"]'):
+    legacy = html.xpath('//form[contains(@action, "user_sessions")]//input[@type="password"]')
+    if legacy or html.css('.auth-page form.auth-view[action="/auth/signin"]'):
         raise SourceError(
             FailureReason.LOGIN_REQUIRED,
             url=url,

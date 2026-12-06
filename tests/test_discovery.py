@@ -148,5 +148,5 @@ class DiscoveryTests(unittest.TestCase):
         with patch.object(HttpClient,'get_html',get):
             resolved,works=read('javdb',{'kind':'series','name':'Group'},[{'code':'DEMO-999','urls':{}}],'')
             self.assertEqual((resolved,works[0]['code']),(profile,'DEMO-999'))
-            pages[profile]='<form action="/user_sessions"><input type="password"></form>'
+            pages[profile]='<div class="panel form-panel auth-page"><form class="auth-view" action="/auth/signin"></form></div>'
             with self.assertRaisesRegex(ValueError,'需要登录'):read('javdb',{'kind':'series','name':'Group'},[],profile)

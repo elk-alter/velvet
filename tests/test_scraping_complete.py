@@ -41,6 +41,13 @@ class IndependentScrapingTests(unittest.TestCase):
         client.html='<form action="/user_sessions"><input type="password"></form>'
         with self.assertRaises(ValueError) as error:asyncio.run(types['javdb'](client)._scrape('https://example.invalid/v/1'))
         self.assertEqual(error.exception.reason,'login_required')
+        from parsel import Selector
+        from velvet.scrapers.javdb import reject_login_page
+        form='<form class="auth-view" action="/auth/signin"><input name="account"></form>'
+        with self.assertRaises(ValueError) as error:
+            reject_login_page(Selector(text='<section class="panel auth-page">'+form+'</section>'),url='https://example.invalid/v/sample')
+        self.assertEqual(error.exception.reason,'login_required')
+        reject_login_page(Selector(text='<nav><a href="/auth/signin">登入</a></nav><main>Public record</main>'),url='https://example.invalid/v/sample')
         client.html='<div id="video_id"><table><tr><td class="text">ABC-123</td></tr></table></div><h3 class="post-title"><a>Synthetic</a></h3>'
         result=asyncio.run(types['javlibrary'](client)._scrape('https://example.invalid/1'))
         self.assertEqual(result.values['number'],'ABC-123')
