@@ -83,6 +83,35 @@ class LanOwnerTests(unittest.TestCase):
             self.assertIn(flag, cookie)
         return {'Cookie': cookie.split(';', 1)[0]}
 
+    def test_remembered_owner_pin_and_revocation(self):
+        from velvet.lan_runtime import OwnerSessions, REMEMBER_SECONDS, SESSION_SECONDS
+        from unittest.mock import patch
+        synthetic_pin = '012345'
+        self.assertEqual(self.control({'action': 'stop'})[0], 200)
+        self.credentials['password'] = synthetic_pin
+        self.assertEqual(self.control({**self.configuration, **self.credentials})[0], 200)
+        with self.assertRaises(ValueError):
+            OwnerSessions('viewer', synthetic_pin)
+        for invalid in ('12345', '12345a', '１２３４５６'):
+            with self.assertRaises(ValueError):
+                OwnerSessions('owner', invalid, allow_pin=True)
+        with patch('velvet.lan_runtime.time.monotonic') as clock:
+            clock.return_value = 100
+            short = self.sign_in()
+            long = self.sign_in({**self.credentials, 'remember': '1'})
+            clock.return_value += SESSION_SECONDS + 1
+            self.assertEqual(self.request('/api/context', headers=short)[0], 401)
+            self.assertEqual(self.request('/api/context', headers=long)[0], 200)
+            self.assertEqual(self.request('/api/lan/logout', '', headers=long)[0], 303)
+            self.assertEqual(self.request('/api/context', headers=long)[0], 401)
+            long = self.sign_in({**self.credentials, 'remember': '1'})
+            clock.return_value += REMEMBER_SECONDS
+            self.assertEqual(self.request('/api/context', headers=long)[0], 401)
+        old = self.sign_in({**self.credentials, 'remember': '1'})
+        self.assertEqual(self.control({'action': 'stop'})[0], 200)
+        self.assertEqual(self.control(self.configuration)[0], 200)
+        self.assertEqual(self.request('/api/context', headers=old)[0], 401)
+
     def player_link(self, video, cookie):
         status, _, body = self.request('/api/lan/player', json.dumps({'id': video}),
                                        headers={**cookie, 'Content-Type': 'application/json'})

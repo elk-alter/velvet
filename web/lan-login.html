@@ -12,6 +12,8 @@
   label { margin: 1.25rem 0 .35rem; }
   input, button { box-sizing: border-box; width: 100%; font: inherit; padding: .75rem; border-radius: .65rem; }
   button { margin-top: 1.5rem; border: none; color: white; background: #5947a7; cursor: pointer; }
+  .remember { display: flex; align-items: center; gap: .6rem; }
+  .remember input { width: 1.15rem; height: 1.15rem; margin: 0; }
   :focus-visible { outline: 2px solid #8369d1; outline-offset: 3px; }
 </style>
 <body>
@@ -24,6 +26,7 @@
     <input id="username" name="username" autocomplete="username" required maxlength="64">
     <label for="password">密码</label>
     <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="128">
+    <label class="remember"><input type="checkbox" name="remember" value="1">在此设备保持登录 30 天</label>
     <button type="submit">登录</button>
   </form>
 </main>

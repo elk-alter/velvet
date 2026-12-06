@@ -2,7 +2,7 @@
 
 ## Beta.7 开发交接
 
-B7-03/B7-04 的内置来源、Windows 登录、一键补全、编号判定和自适应选源已接入。PICO 4 用户确认网页视频控件全屏可进入头显 VR 播放器。管理员与观看账号均已接入全屏快捷按钮，实机验收范围见使用说明和交付台账。入口与迁移行为见[来源说明](SOURCES-AND-UI.md)，测试命令见[测试规范](development/TESTING.md)。
+B7-03/B7-04 的内置来源、Windows 登录、一键补全、编号判定和自适应选源已接入。PICO 4 用户确认网页视频控件全屏可进入头显 VR 播放器。管理员与观看账号均已接入全屏快捷按钮，用户已在 PICO 4 确认该按钮可直接进入 VR 播放器，实机验收范围见使用说明和交付台账。入口与迁移行为见[来源说明](SOURCES-AND-UI.md)，测试命令见[测试规范](development/TESTING.md)。
 
 `work/beta7-discovery` 实现 B7-01、B7-02。日用版本为下方记录的 Beta.6。发现功能的入口、支持来源、分页范围及离线行为见[使用说明](USAGE.md)。服务端与来源适配分别在 `velvet/discovery.py`、`velvet/discovery_sources.py`。前端入口见 `web/discovery.js`。使用合成库验证可运行 `python -m unittest tests.test_discovery -v` 和 `python scripts/check_discovery.py`。浏览器脚本需要 Playwright 和 Edge。发布前补真实来源连通性与 iPhone Safari 验收。
 

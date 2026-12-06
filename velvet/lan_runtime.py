@@ -19,6 +19,7 @@ from .lan_state import LanState
 
 
 COOKIE_NAME = '__Host-velvet-lan'
+REMEMBER_SECONDS = 30 * 24 * 60 * 60
 SESSION_SECONDS = 12 * 60 * 60
 PLAYER_SECONDS = 2 * 60 * 60
 PRIVATE_NETWORKS = tuple(IPv4Network(network) for network in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'))
@@ -89,12 +90,15 @@ class PlayerTicket:
 
 
 class OwnerSessions:
-    def __init__(self, username, password=None, *, saved=None):
+    def __init__(self, username, password=None, *, saved=None, allow_pin=False):
         if not isinstance(username, str) or not 1 <= len(username.strip()) <= 64:
             raise ValueError('请输入 1–64 字符的账号')
         self.username = username.strip()
         if saved is None:
-            if not isinstance(password, str) or not 12 <= len(password) <= 128:
+            pin = allow_pin and isinstance(password, str) and len(password) == 6 and password.isascii() and password.isdecimal()
+            if not pin and (not isinstance(password, str) or not 12 <= len(password) <= 128):
+                if allow_pin:
+                    raise ValueError('管理员密码须为 6 位数字或 12–128 个字符')
                 raise ValueError('密码长度须为 12–128 字符')
             self.salt = secrets.token_bytes(16)
             self.digest = self._hash(password)
@@ -114,7 +118,7 @@ class OwnerSessions:
     def _hash(self, password):
         return hashlib.scrypt(password.encode('utf-8'), salt=self.salt, n=2**14, r=8, p=1)
 
-    def sign_in(self, peer, username, password):
+    def sign_in(self, peer, username, password, *, remember=False):
         if len(username) > 64 or len(password) > 128 or not self.workers.acquire(blocking=False):
             return None
         try:
@@ -138,7 +142,7 @@ class OwnerSessions:
                 self.sessions = {key: expires for key, expires in self.sessions.items() if now < expires}
                 if len(self.sessions) >= 64:
                     del self.sessions[next(iter(self.sessions))]
-                self.sessions[token] = now + SESSION_SECONDS
+                self.sessions[token] = now + (REMEMBER_SECONDS if remember else SESSION_SECONDS)
             return token
         finally:
             self.workers.release()
@@ -189,8 +193,9 @@ class OwnerSessions:
         return None
 
     @staticmethod
-    def cookie(token=''):
-        return f'{COOKIE_NAME}={token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age={SESSION_SECONDS if token else 0}'
+    def cookie(token='', *, remember=False):
+        lifetime = REMEMBER_SECONDS if remember else SESSION_SECONDS
+        return f'{COOKIE_NAME}={token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age={lifetime if token else 0}'
 
 
 class OwnerServer(ThreadingHTTPServer):
@@ -226,9 +231,9 @@ class OwnerServer(ThreadingHTTPServer):
         if self.viewer_sessions:
             self.viewer_sessions.revoke(cookie)
 
-    def sign_in(self, peer, username, password):
+    def sign_in(self, peer, username, password, *, remember=False):
         sessions = self.viewer_sessions if self.viewer_sessions and username == self.viewer_sessions.username else self.lan_sessions
-        return sessions.sign_in(peer, username, password)
+        return sessions.sign_in(peer, username, password, remember=remember)
 
     def server_bind(self):
         if os.name == 'nt':
@@ -340,7 +345,7 @@ class LanRuntime:
         except OSError as error:
             raise ValueError('无法加载 HTTPS 证书和私钥') from error
         with self.config_lock:
-            sessions = OwnerSessions(username, password)
+            sessions = OwnerSessions(username, password, allow_pin=True)
             viewer_sessions, roots = self.viewer_identity(sessions, viewer)
             self._listen(handler, primary, address, port, scope, context, sessions,
                          viewer_sessions=viewer_sessions, roots=roots)
@@ -352,7 +357,7 @@ class LanRuntime:
             raise ValueError('请先安装局域网依赖 requirements-lan.txt')
         with self.config_lock:
             scope = interface_scope(address)
-            sessions = OwnerSessions(username, password)
+            sessions = OwnerSessions(username, password, allow_pin=True)
             viewer_sessions, roots = self.viewer_identity(sessions, viewer)
             identity = issue(address)
             context, certificate, expires = load_identity(identity)

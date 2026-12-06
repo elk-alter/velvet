@@ -1068,15 +1068,16 @@ class Handler(BaseHTTPRequestHandler):
     length=int(self.headers.get('Content-Length','0'))
     if not 1<=length<=4096 or self.headers.get_content_type()!='application/x-www-form-urlencoded':
      raise ValueError('Invalid login form')
-    fields=parse_qs(self.rfile.read(length).decode('utf-8'),strict_parsing=True,max_num_fields=2)
-    if set(fields)!={'username','password'} or any(len(values)!=1 for values in fields.values()):
+    fields=parse_qs(self.rfile.read(length).decode('utf-8'),strict_parsing=True,max_num_fields=3)
+    remember=fields.get('remember')==['1']
+    if set(fields)!=({'username','password','remember'} if remember else {'username','password'}) or any(len(values)!=1 for values in fields.values()):
      raise ValueError('Invalid credentials')
-    token=self.server.sign_in(self.client_address[0],fields['username'][0],fields['password'][0])
+    token=self.server.sign_in(self.client_address[0],fields['username'][0],fields['password'][0],remember=remember)
    except (ValueError,UnicodeError):
     token=None
    if token:
     self.server.revoke(self.headers.get('Cookie'))
-    self.lan_redirect('/',sessions.cookie(token))
+    self.lan_redirect('/',sessions.cookie(token,remember=remember))
    else:self.lan_login(failed=True)
    return False
   if path=='/api/lan/logout':

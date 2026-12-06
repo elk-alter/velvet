@@ -269,7 +269,7 @@ async function renderLanSettings(){
     </div>
     <div class="row">
      <label>管理员账号 <input name="username" value="velvet" maxlength="64" autocomplete="username" required></label>
-     <label>管理员密码 <input name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label>
+     <label>管理员密码 <input name="password" type="password" minlength="6" pattern="([0-9]{6}|.{12,128})" title="6 位数字或 12–128 个字符" placeholder="6 位数字或至少 12 个字符" maxlength="128" autocomplete="new-password" required></label>
     </div>
     ${(state.libraries||[]).length?`
     <label><input name="viewerEnabled" type="checkbox"> 添加只读观看账号</label>
