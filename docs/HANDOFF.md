@@ -1,6 +1,10 @@
 # Velvet 开发接力
 
-## Beta.6 开发交接
+## Beta.6 已部署
+
+2026-12-07，从公开 Windows ZIP 升级日用 8765。当前运行版本 `0.1.0-beta.6`，已验证本机片库、版本对比和原局域网 HTTPS 登录入口。升级前的完整离线备份含缓存并通过校验，安装器同时保留 Beta.5 程序与资料。Beta.7 从 [路线图](ROADMAP.md) 的关注与发现需求开始。[发行页](https://github.com/elk-alter/velvet/releases/tag/v0.1.0-beta.6) · [发布验收](DELIVERY-STATUS.md)
+
+## Beta.6 开发阶段记录
 
 分支 `work/beta6-disks` 实现 B6-01 至 B6-03。开发验证使用独立 SQLite 和合成媒体。日用 8765 继续运行已发布的 Beta.5。
 
