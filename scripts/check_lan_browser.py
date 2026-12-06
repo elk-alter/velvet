@@ -26,7 +26,7 @@ def main():
             folder.mkdir()
             fixture.app.LIBRARIES.save({'path': str(folder), 'name': folder.name, 'automation': 'off'})
         media = shared / 'Fixture.mp4'
-        subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=blue:s=240x136:r=24',
+        subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=blue:s=240x136:r=24,drawbox=x=0:y=0:w=120:h=136:color=red:t=fill',
                         '-t', '6', '-c:v', 'libx264', str(media)], check=True, timeout=20)
         info = media.stat()
         legacy_folder = shared / 'Legacy'

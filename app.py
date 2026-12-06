@@ -19,6 +19,8 @@ APP_VERSION=(ROOT/'VERSION').read_text('utf-8-sig').strip()
 UI_ASSETS={
  '/workflow.js':('workflow.js','text/javascript'),
  '/lan-player.js':('lan-player.js','text/javascript'),
+ '/headset.html':('headset.html','text/html'),
+ '/headset.js':('headset.js','text/javascript'),
  '/velvet.css':('velvet.css','text/css'),
  '/':('index.html','text/html'),
  '/catalog_tools.js':('catalog_tools.js','text/javascript'),
@@ -41,6 +43,8 @@ UI_ASSETS={
 VIEWER_ASSETS={
  '/':('lan-viewer.html','text/html'),
  '/lan-player.js':('lan-player.js','text/javascript'),
+ '/headset.html':('headset.html','text/html'),
+ '/headset.js':('headset.js','text/javascript'),
  '/lan-viewer.js':('lan-viewer.js','text/javascript'),
  '/lan-viewer.css':('lan-viewer.css','text/css'),
 }

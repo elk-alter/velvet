@@ -21,18 +21,29 @@ const LANPlayer = (() => {
    modes.add(new Option(label, value));
   }
   const launch = choice('打开 PICO 系统播放器', '');
+  const webVR = choice('网页 VR 观影', '');
+  const fallback = new URL('/headset.html', location.origin);
+  const match = /^\/stream\/([1-9]\d*)\.([a-z0-9]+)$/i.exec(url.pathname);
+  if (!match) throw Error('无法识别视频串流地址');
+  fallback.searchParams.set('id', match[1]);
+  const types = {mp4:'mp4',m4v:'mp4',mkv:'x-matroska',webm:'webm',mov:'quicktime',
+   avi:'x-msvideo',wmv:'x-ms-wmv',ts:'mp2t',m2ts:'mp2t',mpg:'mpeg',mpeg:'mpeg'};
+  const mime = 'video/' + (types[match[2].toLowerCase()] || '*');
   const update = () => {
-   launch.href = 'intent:#Intent;action=picovr.intent.action.player;S.uri=' + encodeURIComponent(url.href)
-    + ';S.title=Velvet;S.videoSource=0;S.videoType=' + modes.value + ';end';
+   fallback.searchParams.set('mode', modes.value);
+   webVR.href = fallback.href;
+   launch.href = 'intent://' + url.host + url.pathname + url.search +
+    '#Intent;scheme=https;action=android.intent.action.VIEW;type=' + mime +
+    ';S.browser_fallback_url=' + encodeURIComponent(fallback.href) + ';end';
   };
   modes.onchange = update;
   update();
-  launch.onclick = () => {status.textContent = '若系统播放器没有打开，可点「网页播放」并在视频控件中全屏。';};
+  launch.onclick = () => {status.textContent = '请在头显中选择系统播放器。如果没有弹出选择窗口，点「网页 VR 观影」。';};
   const browser = document.createElement('button');
   browser.type = 'button';
   browser.textContent = '网页播放';
   browser.onclick = playInBrowser;
-  actions.append(modes, launch, browser);
+  actions.append(modes, launch, webVR, browser);
  }
 
  async function prepare(target, id, playInBrowser) {
@@ -72,7 +83,7 @@ const LANPlayer = (() => {
    };
    const encoded = encodeURIComponent(url.href);
    if (isPico()) {
-    status.textContent = '选择片源的画面格式，再打开系统播放器';
+    status.textContent = '可选择系统播放器或网页 VR 观影。画面格式用于网页 VR。';
     addPicoControls(actions, url, status, playInBrowser);
     actions.append(copy);
    } else {

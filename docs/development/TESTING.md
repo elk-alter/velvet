@@ -1,5 +1,9 @@
 # 测试与验证规范
 
+## PICO 4 头显播放
+
+Windows 上运行 `python scripts/check_lan_browser.py`。隔离观看账号验证单片串流、标准 Android VIEW 链接、同源回退地址和全屏播放。模拟 XR 会话与头部姿态，使用真实 WebGL 和双色视频验证左右眼、转身后的 180° 黑边、360° 环绕及退出。独立应用能否启动、实际佩戴时的权限提示和投影效果由头显确认。
+
 ## Beta.7 编号和内置刮削
 
 运行 `python -m unittest tests.test_native_workflow tests.test_native_adapter_fixtures tests.test_source_catalog tests.test_library_query` 校验编号、解析、路由及一键补全。Windows 上执行 `python scripts/check_site_login.py`，用隔离 Edge 配置和本机合成站点验证打开会话、关闭窗口后复用及停用。两种宽度的管理入口由 `python scripts/check_discovery.py` 验证。合成测试不需要真实账号或媒体。

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>头显观影 · Velvet</title>
+<style>
+:root{color-scheme:dark;font:18px system-ui,sans-serif;background:#111;color:#f2f2f2}
+main{max-width:64rem;margin:3vh auto;padding:0 1rem}h1{font-size:1.4rem}
+video{width:100%;max-height:64vh;background:#000;border-radius:.7rem}
+nav{display:flex;flex-wrap:wrap;gap:.65rem;align-items:center;margin-top:1rem}
+button,select,a{font:inherit;padding:.65rem .85rem}button,select{cursor:pointer;border:1px solid #666;border-radius:.55rem}
+#immersive{background:#e7e7ed;color:#151515}button:disabled{opacity:.55}a{color:#ccc}p{color:#ccc}
+</style>
+<script src="/headset.js" defer></script>
+</head>
+<body><main>
+<h1>头显观影</h1>
+<video controls playsinline preload="metadata" aria-label="视频"></video>
+<nav><label>画面格式 <select id="format"><option value="0">平面</option><option value="13">180° 左右</option><option value="11">180° 上下</option><option value="10">180° 单眼</option><option value="5">360° 左右</option><option value="3">360° 上下</option><option value="2">360° 单眼</option></select></label>
+<button id="immersive" disabled>进入 VR</button><button id="fullscreen">全屏播放</button><a href="/" id="back">返回片库</a></nav>
+<p id="status" role="status">正在检查头显的沉浸播放能力…</p>
+</main></body></html>

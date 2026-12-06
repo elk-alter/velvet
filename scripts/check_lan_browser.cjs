@@ -22,7 +22,8 @@ const {chromium} = require('playwright');
     const certificate = await local.request.get(process.env.VELVET_TEST_LOCAL + '/api/lan/certificate');
     assert.equal(certificate.status(),200);
     assert.equal(certificate.headers()['content-type'],'application/x-x509-ca-cert');
-    const page = await browser.newPage({viewport:{width:390,height:844}, ignoreHTTPSErrors:true});
+    const viewerContext = await browser.newContext({viewport:{width:390,height:844}, ignoreHTTPSErrors:true});
+    const page = await viewerContext.newPage();
     const freshLogin = await page.goto(process.env.VELVET_TEST_ADDRESS);
     assert.equal(freshLogin.status(),200);
     await page.getByRole('heading', {name:'登录 Velvet'}).waitFor();
@@ -91,14 +92,79 @@ const {chromium} = require('playwright');
     await page.getByRole('button',{name:'在 PICO 上播放'}).click();
     await page.getByLabel('画面格式').selectOption('13');
     const pico = await page.getByRole('link',{name:'打开 PICO 系统播放器'}).getAttribute('href');
-    assert.ok(pico.startsWith('intent:#Intent;action=picovr.intent.action.player;'));
-    assert.ok(pico.includes(';S.videoType=13;'));
-    const mediaUrl = new URL(decodeURIComponent(pico.match(/;S\.uri=([^;]+)/)[1]));
+    assert.ok(pico.includes(';action=android.intent.action.VIEW;type=video/mp4;'));
+    const fallback = new URL(decodeURIComponent(pico.match(/;S\.browser_fallback_url=([^;]+)/)[1]));
+    assert.equal(fallback.origin, new URL(process.env.VELVET_TEST_ADDRESS).origin);
+    assert.equal(fallback.pathname,'/headset.html');
+    assert.equal(fallback.searchParams.get('mode'),'13');
+    assert.equal(fallback.searchParams.has('key'),false);
+    const mediaUrl = new URL(pico.split('#Intent;')[0].replace(/^intent:/,'https:'));
     assert.equal(mediaUrl.origin, new URL(process.env.VELVET_TEST_ADDRESS).origin);
     assert.ok(mediaUrl.pathname.endsWith('.mp4'));
     assert.ok(mediaUrl.searchParams.has('key'));
     const stream = await page.request.get(mediaUrl.href,{headers:{Cookie:'',Range:'bytes=0-15'}});
     assert.equal(stream.status(),206);
+    const vrPage = await page.context().newPage();
+    await vrPage.goto(fallback.href);
+    await vrPage.getByRole('button',{name:'全屏播放'}).click();
+    await vrPage.waitForFunction(()=>document.querySelector('video').currentTime > 0);
+    assert.equal(await vrPage.locator('#format').inputValue(),'13');
+    // Supply only headset pose/session events; Edge decodes the actual sample and renders both eyes with WebGL.
+    await vrPage.addInitScript(() => {
+      const matrix = Float32Array.from([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
+      const eyes = ['left','right'].map(eye=>({eye,projectionMatrix:matrix,transform:{matrix}}));
+      class Session extends EventTarget {
+        updateRenderState() {}
+        async requestReferenceSpace() {return {};}
+        requestAnimationFrame(callback) {
+          return requestAnimationFrame(t=>{
+            for (const view of eyes) {
+              const pose = matrix.slice();
+              if (window.fixtureFacingBack) {
+                pose[0]=pose[10]=-Math.SQRT1_2;
+                pose[2]=-Math.SQRT1_2;pose[8]=Math.SQRT1_2;
+              }
+              view.transform.matrix=pose;
+            }
+            callback(t,{getViewerPose:()=>({views:eyes})});
+          });
+        }
+        async end() {this.dispatchEvent(new Event('end'));}
+      }
+      Object.defineProperty(navigator,'xr',{configurable:true,value:{
+        isSessionSupported:async()=>true,requestSession:async()=>window.fixtureSession=new Session()
+      }});
+      WebGLRenderingContext.prototype.makeXRCompatible=async()=>{};
+      window.XRWebGLLayer=class {
+        constructor(s,gl) {window.fixtureGL=gl;this.framebuffer=null;}
+        getViewport(view) {return {x:view.eye==='right'?150:0,y:0,width:150,height:150};}
+      };
+      const draw=WebGLRenderingContext.prototype.drawArrays;
+      WebGLRenderingContext.prototype.drawArrays=function(...args) {
+        draw.apply(this,args);
+        const rgba=new Uint8Array(4);
+        const vp=this.getParameter(this.VIEWPORT);
+        this.readPixels(vp[0]+75,75,1,1,this.RGBA,this.UNSIGNED_BYTE,rgba);
+        (window.fixtureEyes ||= {})[vp[0]===0?'left':'right']=Array.from(rgba);
+      };
+    });
+    await vrPage.reload();
+    await vrPage.evaluate(()=>{document.querySelector('video').loop=true;});
+    await vrPage.getByRole('button',{name:'进入 VR',exact:true}).click();
+    await vrPage.waitForFunction(()=>window.fixtureEyes?.left?.[0]>170 && window.fixtureEyes?.right?.[2]>170
+      && window.fixtureEyes.left[2]<80 && window.fixtureEyes.right[0]<80);
+    await vrPage.evaluate(()=>{window.fixtureFacingBack=true;});
+    await vrPage.waitForFunction(()=>window.fixtureEyes.left.slice(0,3).every(x=>x<10) && window.fixtureEyes.right.slice(0,3).every(x=>x<10));
+    await vrPage.locator('#format').selectOption('5');
+    try {
+      await vrPage.waitForFunction(()=>window.fixtureEyes.left[0]>160 && window.fixtureEyes.right[2]>160, null, {timeout:5000});
+    } catch (error) {
+      const result=await vrPage.evaluate(()=>({eyes:window.fixtureEyes,status:document.querySelector('#status').textContent,mode:document.querySelector('#format').value}));
+      throw Error('Unexpected 360° projection: '+JSON.stringify(result), {cause:error});
+    }
+    await vrPage.evaluate(()=>window.fixtureSession.end());
+    await vrPage.getByText('已退出 VR，可以继续播放。').waitFor();
+    await vrPage.close();
     await page.getByRole('button',{name:'网页播放',exact:true}).click();
     await page.evaluate(() => {delete navigator.userAgent;});
     await page.waitForFunction(() => document.querySelector('#player video')?.readyState >= 2);
@@ -118,7 +184,7 @@ const {chromium} = require('playwright');
     await local.getByRole('button',{name:'关闭访问'}).click();
     await local.getByRole('button',{name:'启用 HTTPS 访问'}).waitFor();
     await assert.rejects(page.request.get(process.env.VELVET_TEST_ADDRESS));
-    console.log('Verified LAN accounts, QR, 390 px playback, subtitle, scoped nPlayer/Infuse/VLC launch links, Range streaming and logout.');
+    console.log('Verified LAN accounts, QR, 390 px playback, subtitle, scoped player links, Android video handoff, WebXR eye projection, Range streaming and logout.');
   } finally {
     await browser.close();
   }
