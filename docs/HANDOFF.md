@@ -1,6 +1,10 @@
 # Velvet 开发接力
 
-2026-12-06 本地 Codex 从公开 Beta.3 `28ae22b` 接手。后续以[新排期](ROADMAP.md)及[版本需求](POST-ALPHA-PLAN.md)为准。Beta.4 开发分支为 `work/beta4-library`，在隔离库验证找片与按字段补资料。下列交接条目记录冻结时状态。
+本地 Codex 已从公开 Beta.3 接手。Beta.4 的找片与按筛选补资料已在桌面 Edge 和 iPhone Safari 完成验收，Windows 发行包已在独立数据副本完成 Beta.3 升级和回滚。五万条索引浏览性能、批次重启和源码包回归见[交付台账](DELIVERY-STATUS.md)。日用 8765 的健康接口仍返回 Beta.3。
+
+下一版 Beta.5 为演员资料。B5-01 从 `velvet/library_governance.py` 的别名关系和按文件拆分记录入手，在演员页同时检索艺名并保留每部原始署名。B5-02 从 `velvet/people_catalog.py` 的头像缓存入手，接入本地选图、裁剪、完整备份与恢复。沿用合成样本检查同名不同人、多人出演、无署名和偏好撤销。见[版本需求](POST-ALPHA-PLAN.md)及[路线图](ROADMAP.md)。
+
+下列交接条目按当时的版本状态保留。
 
 2026-12-06：Beta.3 收尾交接。继续开发由维护者的本地 Codex 接手，Beta.4 未开始。以本独立候选工作区和 Git 提交为准，先读[交付台账](DELIVERY-STATUS.md)与[版本说明](RELEASE-0.1.0-beta.3.md)。[Beta.2](https://github.com/elk-alter/velvet/releases/tag/v0.1.0-beta.2) 是已验证的公开升级基线（`2e6f9f5`）。本机日用仍是较早的 Beta.3（`eebd7b9`），候选未部署。维护者明确发布权限后，按[发布流程](RELEASING.md)核对最终提交、同提交的源码包与 Windows 包、Windows/Linux CI 和公开标签及三件附件。开发、发布、部署分别核对，不因相同版本号覆盖较新或不同的安装。保留物理拔盘、exFAT、外部资料源与实体设备边界，不用真实片库重跑测试。
 
