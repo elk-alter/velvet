@@ -24,6 +24,15 @@ class LibraryQueryTests(unittest.TestCase):
             with self.app.db() as c:c.execute('UPDATE videos SET '+','.join(key+'=?' for key in fields)+' WHERE id=?',(*fields.values(),ident))
         return ident
 
+    def test_related_publisher_and_missing_actor_use_exact_visible_records(self):
+        self.video('One.mp4', 'DEM-001', actors='Known', amane_snapshot=json.dumps({'publisher':'Studio A'}))
+        other = self.video('Two.mp4', 'DEM-002', amane_snapshot=json.dumps({'publisher':'Studio AB'}))
+        query = self.query_service()
+        publisher = query.query({'facet_kind':'publisher', 'facet_name':'Studio A'})
+        self.assertEqual(publisher['movies'], 1)
+        missing = query.query({'source':'missing_actor'})
+        self.assertEqual([item['id'] for item in missing['items']], [other])
+
     def test_server_page_is_bounded_and_does_not_build_whole_hierarchy(self):
         for i in range(12):self.video(f'{i}.mp4',f'DEMO-{i}',height=1080,duration=1200)
         query=self.query_service()

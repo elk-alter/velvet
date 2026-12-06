@@ -191,7 +191,7 @@ class Engine:
     def fetch(self, code):
         return asyncio.run(self.fetch_async(code))
 
-    async def fetch_async(self, code):
+    async def fetch_async(self, code, *, independent=False):
         types = source_types()
         cfg = self.config()
         enabled = cfg.get('scrape_sources', ['javbus', 'jav321', 'fc2'])
@@ -202,14 +202,14 @@ class Engine:
             with self.connect() as db:cooldown=db.execute('SELECT until FROM source_cooldowns WHERE source=?',(source,)).fetchone()
             if cooldown and cooldown[0]>time.time():
                 outcomes.append({'site':source,'outcome':'waiting','reason':'site_cooldown','retry_after':int(cooldown[0]-time.time())});continue
-            if self.current_task_id is not None:
+            if not independent and self.current_task_id is not None:
                 with self.connect() as db:task=db.execute('SELECT status FROM tasks WHERE id=?',(self.current_task_id,)).fetchone()
                 if task and task['status']=='cancelled':break
             try:
                 options=cfg.get('scrape_site_config',{}).get(source,{})
                 signature=hashlib.sha256(json.dumps(options,sort_keys=True).encode()).hexdigest()
                 with self.connect() as db:cached=db.execute('SELECT * FROM source_cache WHERE code=? AND source=?',(code,source)).fetchone()
-                if getattr(self,'current_use_cache',True) and cached and cached['signature']==signature and time.time()-cached['updated']<7*86400:
+                if (independent or getattr(self,'current_use_cache',True)) and cached and cached['signature']==signature and time.time()-cached['updated']<7*86400:
                     snapshots[source]=json.loads(cached['data']);outcomes.append({'site':source,'outcome':'success','cached':True});continue
                 base=options.get('base_url') or types[source].profile().base_url
                 client=HttpClient(cfg.get('scrape_proxy',''),options,base)

@@ -30,6 +30,7 @@ UI_ASSETS={
  '/management.css':('management.css','text/css'),
  '/browse.js':('browse.js','text/javascript'),
  '/server_browse.js':('server_browse.js','text/javascript'),
+ '/metadata_repair.js':('metadata_repair.js','text/javascript'),
  '/film_detail.js':('film_detail.js','text/javascript'),
  '/movie_detail_view.js':('movie_detail_view.js','text/javascript'),
  '/browse.css':('browse.css','text/css'),
@@ -507,6 +508,26 @@ def replenish_cover(row):
    except (OSError,ValueError):pass
   return {'fetched':fetched,'failed':[art for art in urls if art not in fetched]}
  finally:AMANE_LOCK.release()
+
+def repair_source_metadata(code):
+ if config().get('scrape_engine')=='builtin':
+  import asyncio
+  data,outcomes=asyncio.run(builtin_engine().fetch_async(code,independent=True))
+  if not data.get('field_sources') and outcomes:
+   raise ValueError('来源未能补全资料：'+', '.join(str(item.get('reason') or item['outcome']) for item in outcomes))
+  return data
+ # Read external catalog entries without scheduling a full metadata refresh.
+ offset=0
+ while True:
+  result=external_amane_request('metadata?limit=200&offset='+str(offset))
+  items=result.get('items') or []
+  for item in items:
+   if str(item.get('number','')).upper()==code:return item
+  offset+=len(items)
+  if not items or offset>=int(result.get('total',offset)):return {}
+
+from velvet.metadata_repair import MetadataRepair
+REPAIR=MetadataRepair(db,BROWSE,LIBRARIES,read_metadata,identify,repair_source_metadata,replenish_cover)
 
 def actor_image_bytes(url):
  parsed=urlparse(url);digest=parsed.path.rsplit('/',1)[-1]
@@ -1445,6 +1466,15 @@ class Handler(BaseHTTPRequestHandler):
     primary=getattr(self.server,'primary',self.server)
     self.send({'ok':True,'waiting':False});threading.Thread(target=primary.shutdown,daemon=True).start();return
    if SHUTTING_DOWN.is_set() and path!='/api/task-cancel':raise ValueError('服务正在安全停止，请稍后操作')
+   if path.startswith('/api/metadata-repair/'):
+    action=path.rsplit('/',1)[-1]
+    if action=='preview':return self.send(REPAIR.preview(a.get('snapshot'),a.get('field')))
+    if action=='confirm':
+     if not isinstance(a.get('digest'),str):raise ValueError('请先预览本批任务')
+     return self.send(REPAIR.preview(a.get('snapshot'),a.get('field'),a['digest']))
+    if action=='status':return self.send(REPAIR.status(a.get('batch'),a.get('offset',0)))
+    if action=='step':return self.send(REPAIR.step(a.get('batch')))
+    raise ValueError('无效补资料操作')
    if path=='/api/lan/control':
     if NAS or self.lan_sessions() is not None or not RUNTIME.accepts_host(self.headers.get('Host')):
      return self.send({},status=403)

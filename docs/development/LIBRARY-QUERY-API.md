@@ -2,6 +2,12 @@
 
 尚未稳定的内部契约，主片库已使用分页与按需资料；部分旧管理消费者仍保留全量/api/library。接口接入不能单独作为A6-20–22整体验收证据；当前限制见[进度](../ALPHA6-PROGRESS.md)和[性能](../ALPHA6-PERFORMANCE.md)。沿用本机Host及NAS Basic鉴权；GET不绕过访问控制。
 
+## Beta.4 开发接口
+
+片库精确分类支持 `facet_kind=publisher`，资料条件支持 `source=missing_actor`。独立的 `gap=pending|actors|cover` 在当前查询选定版本后按可见分段收窄结果。详情入口使用现有分页查询和同一作品的来源资料。
+
+管理端 `POST /api/metadata-repair/{preview,confirm,status,step}` 使用本机或局域网管理员会话及已有写请求令牌。预览传当前查询 snapshot 与单个 field（actors、tags 或 cover），确认再传预览 digest。作品数按匹配的作品去重，文件范围为当前查询选用版本的可见分段。任务单位为一个文件的一个字段。status 无 batch 返回最近批次，传 batch 返回分类计数与已处理项（offset 分页，每页 50 项）；step 处理一项，页面每轮最多提交 50 项。持久记录位于主库 repair_batches 和 repair_items，旧库及恢复的数据库首次使用时创建。
+
 ## GET /api/library/query
 
 alpha.8 增加 domestic、amateur 参数，可取空、yes、no。yes 表示候选版本内至少一个可见文件具有该生效标记，no 表示没有该标记。卡片的标记采用同一范围，返回 reason 与 recognition_conflict。推定结果与人工覆盖均由后端派生，不从原始整数列直接筛选。

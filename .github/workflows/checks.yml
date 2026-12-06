@@ -59,10 +59,10 @@ jobs:
           $ffmpegDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           npm install --no-save --package-lock=false playwright@1.65.1
           exit $LASTEXITCODE
-      - name: Rehearse upgrade and rollback from both Alpha baselines
+      - name: Rehearse upgrade and rollback from the supported Alpha baselines and Beta.3
         if: runner.os == 'Windows'
         run: |
-          foreach ($version in @('v0.1.0-alpha.15', 'v0.1.0-alpha.16')) {
+          foreach ($version in @('v0.1.0-alpha.15', 'v0.1.0-alpha.16', 'v0.1.0-beta.3')) {
             python scripts/rehearse_upgrade.py --baseline $version 2>&1 | Tee-Object -FilePath upgrade.log -Append
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
@@ -71,6 +71,8 @@ jobs:
         env:
           VELVET_BROWSER_CHANNEL: msedge
         run: |
+          python scripts/check_card_preview.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/check_lan_browser.py 2>&1 | Tee-Object -FilePath browser.log
           exit $LASTEXITCODE
       - name: Build and exercise the Windows installation archive

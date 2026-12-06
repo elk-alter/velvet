@@ -163,7 +163,7 @@ const WorkflowFilters=(()=>{
   }
   window.serverBrowse?.syncTags();
   openButton.focus({preventScroll:true});
-  if(approved){page=1;render();pushViewState()}
+  if(approved){page=1;render();pushViewState(true)}
  }
  function dismiss(approved){dialog.close();finish(approved)}
  dialog.addEventListener('close',()=>{if(!dialog.open)finish(false)});

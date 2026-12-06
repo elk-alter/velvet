@@ -11,7 +11,7 @@ const serverBrowse=(()=>{
    domestic:read('domesticFilter'),amateur:read('amateurFilter'),vr:read('vrFilter')==='nonvr'?'flat':read('vrFilter'),height:read('resolution'),
    tags:JSON.stringify([...tags,...(read('tag')?[read('tag')]:[])]),tag_logic:read('tagLogic'),
    exclude_tag:read('excludeTag'),actor:currentActor||read('actor'),studio:read('studio'),source:read('scrapeState'),
-   quality:read('reviewFilter'),sort:read('sort'),collections:folderCollectionsEnabled?'on':'off',collection:collectionId(),
+   quality:read('reviewFilter'),gap:read('metadataGap'),sort:read('sort'),collections:folderCollectionsEnabled?'on':'off',collection:collectionId(),
    facet_kind:activeCatalogFacet?.kind||'',facet_name:activeCatalogFacet?.name||''}
  }
  async function get(url,signal){const response=await fetch(url,{signal});const result=await response.json();if(!response.ok){const error=Error(result.error||'读取失败，请稍后重试');error.status=response.status;throw error}return result}
@@ -74,7 +74,7 @@ const serverBrowse=(()=>{
   if(managerActive()){showLoadingProgress(false);return}
   restoreInitialView();clearTimeout(timer);if(actorsView){showLoadingProgress(false);await loadActors();return}
   if(!force&&data&&JSON.stringify(criteria())===scope&&data.offset===(page-1)*pageSize&&data.limit===pageSize){
-   const revision=JSON.stringify(await get('/api/library/query-revision?quality='+encodeURIComponent(criteria().quality)));
+   const revision=JSON.stringify(await get('/api/library/query-revision?quality='+encodeURIComponent(criteria().gap==='cover'?'no_cover':criteria().quality)));
    if(revision===lastRevision){if(!data.items.length)drawEmptyGrid();return;}
   }
   await load(force||!!data);
@@ -318,7 +318,7 @@ const serverBrowse=(()=>{
   finally{if(button.isConnected)button.disabled=false}
  }
  const filterDefaults={length:'all',censorFilter:'',domesticFilter:'',amateurFilter:'',vrFilter:'',
-  resolution:'0',scrapeState:'',reviewFilter:'',q:'',actor:'',studio:'',excludeTag:''};
+  resolution:'0',scrapeState:'',reviewFilter:'',metadataGap:'',q:'',actor:'',studio:'',excludeTag:''};
  function criteriaLabels(){
   const prefixes={q:'搜索',actor:'演员',studio:'厂商',excludeTag:'排除标签'};
   const labels=Object.entries(filterDefaults).flatMap(([id,initial])=>{
@@ -336,10 +336,10 @@ const serverBrowse=(()=>{
  }
  function renderCriteria(){
   const panel=$('filterSummary');if(!panel)return;
-  const labels=criteriaLabels();panel.hidden=!labels.length;
+  const labels=criteriaLabels();const hasOrigin=Boolean(history.state?.velvetOrigin);panel.hidden=!labels.length&&!hasOrigin;
   if($('openFilters'))$('openFilters').textContent=labels.length?'筛选 ('+labels.length+')':'筛选';
-  panel.innerHTML=labels.length?`<span class="muted" role="status">命中 ${data.movies} 部作品</span>`+
-   labels.map(({id,label,value})=>`<button type="button" data-filter="${id}" data-value="${esc(value)}" onclick="serverBrowse.clearCriterion(this)" aria-label="移除 ${esc(label)}"><span class="criteriaValue">${esc(label)}</span><span aria-hidden="true">×</span></button>`).join(''):'';
+  panel.innerHTML=(hasOrigin?'<button type="button" onclick="returnToSourceFilm()">← 返回原影片</button>':'')+(labels.length?`<span class="muted" role="status">命中 ${data.movies} 部作品</span>`+
+   labels.map(({id,label,value})=>`<button type="button" data-filter="${id}" data-value="${esc(value)}" onclick="serverBrowse.clearCriterion(this)" aria-label="移除 ${esc(label)}"><span class="criteriaValue">${esc(label)}</span><span aria-hidden="true">×</span></button>`).join(''):'');
  }
  function clearCriterion(button){
   const {filter,value}=button.dataset;
@@ -435,5 +435,5 @@ const serverBrowse=(()=>{
  for(const [id,kind]of [['excludeTag','tags'],['actor','actors'],['studio','studio']]){
   const old=$(id),input=document.createElement('input');input.id=id;input.placeholder=old.options[0].textContent;input.setAttribute('list','suggest-'+id);input.onchange=old.onchange||(()=>{page=1;render()});input.onfocus=()=>suggest(id,kind);input.oninput=()=>{clearTimeout(suggestTimer);suggestTimer=setTimeout(()=>suggest(id,kind),180)};old.replaceWith(input);input.insertAdjacentHTML('afterend',`<datalist id="suggest-${id}"></datalist>`);
  }
- return {render,refresh,syncTags:syncTagSelection,refreshTagOptions:loadTagOptions,clearCriterion,stepWork,restoreScroll(top,focus){viewScroll={scope:JSON.stringify(criteria()),top:Number(top)||0,focus}},error:showError,relationOptions,bindRelationSuggestions,ensureRelationOptions,retryCode,resetCollection(){const url=new URL(location.href);url.searchParams.delete('collection');history.replaceState(history.state,'',url);collectionReturn=null},loadMovie,openMovie,toggle,toggleKey,toggleSelectionMode,selectPage,clearSelection,scrape,random,relations,openCollection,leaveCollection,restoreCollection,collectionCard,saveCollectionCover,get collectionId(){return collectionId()},get collectionReturn(){return collectionReturn},get total(){return total},get ready(){return !!data},cancel(){viewScroll=null;stopPreviews();clearTimeout(timer);controller?.abort();busy(false);++epoch;cancelMovieOpen()},redraw:()=>data&&draw(),remove(key){const item=chosen.get(key);chosen.delete(key);if(item)chosenIds.delete(item.id);draw()}};
+ return {render,refresh,syncTags:syncTagSelection,refreshTagOptions:loadTagOptions,clearCriterion,stepWork,restoreScroll(top,focus){viewScroll={scope:JSON.stringify(criteria()),top:Number(top)||0,focus}},error:showError,relationOptions,bindRelationSuggestions,ensureRelationOptions,retryCode,resetCollection(){const url=new URL(location.href);url.searchParams.delete('collection');history.replaceState(history.state,'',url);collectionReturn=null},loadMovie,openMovie,toggle,toggleKey,toggleSelectionMode,selectPage,clearSelection,scrape,random,relations,openCollection,leaveCollection,restoreCollection,collectionCard,saveCollectionCover,get collectionId(){return collectionId()},get collectionReturn(){return collectionReturn},async repairSnapshot(){const filters=criteria();if(!pending&&!queryFailed&&snapshot&&JSON.stringify(filters)===scope)return snapshot;const first=await get('/api/library/query?'+new URLSearchParams({...filters,limit:1}));return first.snapshot},get total(){return total},get ready(){return !!data},cancel(){viewScroll=null;stopPreviews();clearTimeout(timer);controller?.abort();busy(false);++epoch;cancelMovieOpen()},redraw:()=>data&&draw(),remove(key){const item=chosen.get(key);chosen.delete(key);if(item)chosenIds.delete(item.id);draw()}};
 })();window.serverBrowse=serverBrowse;

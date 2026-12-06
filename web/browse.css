@@ -137,6 +137,7 @@ body[data-video-layout=landscape] .movieCard .picture>img{object-fit:cover;backg
 .filmCredits{display:grid;gap:5px;margin:12px 0;font-size:12px}
 .filmCredits div{display:flex;gap:8px}
 .filmCredits dt{color:var(--muted);flex:none}
+.filmCredits dd button{background:transparent;border:0;color:inherit;text-decoration:underline;text-underline-offset:3px;padding:4px 2px;font:inherit;cursor:pointer}
 .filmCredits dd{margin:0;overflow-wrap:anywhere}
 .filmPlot{font-size:13px;line-height:1.9;white-space:pre-line;max-height:145px;overflow:auto;color:var(--muted)}
 #detail .playback-actions{margin:18px 0 10px}

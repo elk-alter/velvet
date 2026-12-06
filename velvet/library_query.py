@@ -243,8 +243,8 @@ class LibraryQuery:
 
 
     def parameters(self,query):
-        criteria={key:str(query.get(key,default)).strip() for key,default in [('q',''),('mode','all'),('length','all'),('censorship',''),('vr',''),('height','0'),('tag_logic','all'),('exclude_tag',''),('actor',''),('studio',''),('source',''),('quality',''),('sort','new'),('collections','on'),('collection',''),('facet_kind',''),('facet_name','')]}
-        for key,choices in [('mode',{'all','favorite','unwatched','recent','missing'}),('length',{'all','short','long'}),('censorship',{'','censored','uncensored','unknown','mixed'}),('vr',{'','vr','flat'}),('height',{'0','720','1080','1440','2160','4320'}),('tag_logic',{'all','any'}),('source',{'','matched','pending','error','partial','unidentified'}),('quality',{'','needs_update','update','watermark','damaged','replace','suspected_watermark','suspected_black','suspected_freeze','decode_error','below_target','higher_local','auto_pending','auto_error','auto_unchecked','unchecked','active','inspection','pending','metadata_error','incomplete','no_cover','accepted','ignored'}),('sort',{'new','title','duration','rating','size'}),('collections',{'on','off'}),('facet_kind',{'','tags','user_tags','technical','studio','series','director'})]:
+        criteria={key:str(query.get(key,default)).strip() for key,default in [('q',''),('mode','all'),('length','all'),('censorship',''),('vr',''),('height','0'),('tag_logic','all'),('exclude_tag',''),('actor',''),('studio',''),('source',''),('quality',''),('sort','new'),('collections','on'),('collection',''),('facet_kind',''),('facet_name',''),('gap','')]}
+        for key,choices in [('mode',{'all','favorite','unwatched','recent','missing'}),('length',{'all','short','long'}),('censorship',{'','censored','uncensored','unknown','mixed'}),('vr',{'','vr','flat'}),('height',{'0','720','1080','1440','2160','4320'}),('tag_logic',{'all','any'}),('source',{'','matched','pending','error','partial','unidentified','missing_actor'}),('quality',{'','needs_update','update','watermark','damaged','replace','suspected_watermark','suspected_black','suspected_freeze','decode_error','below_target','higher_local','auto_pending','auto_error','auto_unchecked','unchecked','active','inspection','pending','metadata_error','incomplete','no_cover','accepted','ignored'}),('sort',{'new','title','duration','rating','size'}),('collections',{'on','off'}),('gap',{'','actors','cover','pending'}),('facet_kind',{'','tags','user_tags','technical','studio','series','director','publisher'})]:
             if criteria[key] not in choices:raise ValueError('无效片库筛选：'+key)
         try:tags=json.loads(query.get('tags','[]'))
         except (ValueError,TypeError):raise ValueError('标签筛选应为JSON数组')
@@ -352,6 +352,7 @@ class LibraryQuery:
         elif source=='pending':where.append("v.source NOT IN ('nfo','online','amane')")
         elif source=='error':where.append("v.error!=''")
         elif source=='unidentified':where.append(member("TRIM(COALESCE(vf.code,''))=''") )
+        elif source=='missing_actor':where.append(member("TRIM(COALESCE(vf.actors,''))=''") )
         elif source=='partial':where.append("v.amane_id>0 AND (v.actors='' OR v.studio='' OR v.source_tags='')")
         quality=criteria['quality']
         if quality in ('needs_update','update'):where.append('v.needs_update=1')
@@ -379,6 +380,7 @@ class LibraryQuery:
             kind=criteria['facet_kind'];name=criteria['facet_name']
             if kind=='tags':condition='EXISTS(SELECT 1 FROM json_each(facet_tags(vf.source_tags,vf.tags,vf.locked_fields)) WHERE value=?)'
             elif kind=='studio':condition='vf.studio=?'
+            elif kind=='publisher':condition="json_extract(vf.amane_snapshot,'$.publisher')=?"
             elif kind=='series':condition="json_extract(vf.amane_snapshot,'$.series')=?"
             elif kind=='director':condition="EXISTS(SELECT 1 FROM json_each(vf.amane_snapshot,'$.directors') WHERE value=?)"
             else:
@@ -397,7 +399,7 @@ class LibraryQuery:
         ident=str(query.get('snapshot',''))
         aliases=self._facet_aliases(criteria)
         if criteria['facet_kind']=='tags':criteria['_aliases']=self._alias_signature(aliases)
-        covers=self.cover_ids() if criteria['quality']=='no_cover' else None
+        covers=self.cover_ids() if criteria['quality']=='no_cover' or criteria['gap']=='cover' else None
         if covers is not None:criteria['_covers']=hashlib.sha256(json.dumps(sorted(covers)).encode()).hexdigest()
         with self._refresh_lock:
             self.refresh()
@@ -440,6 +442,16 @@ class LibraryQuery:
                         UNION ALL SELECT {source_fields} FROM browse_version_rows v WHERE version_count=1 AND ({where}))
             SELECT {fields},{key} AS card_key FROM matched"""
         c.execute('CREATE TEMP TABLE browse_matches AS '+sql,[*args,*args])
+        gap=criteria.get('gap')
+        if gap:
+            condition={'actors':"TRIM(COALESCE(vf.actors,''))=''",
+                       'cover':'vf.id NOT IN (SELECT id FROM cached_covers)',
+                       'pending':"vf.source NOT IN ('nfo','online','amane')"}[gap]
+            c.execute("""DELETE FROM browse_matches WHERE NOT EXISTS (
+                SELECT 1 FROM media_links l JOIN videos vf ON vf.id=l.video_id
+                JOIN browse_projection p ON p.video_id=vf.id AND p.visible=1
+                WHERE l.movie_key=browse_matches.movie_key AND l.version_key=browse_matches.version_key
+                  AND """+condition+')')
 
     def _summary(self,c):
         fields='movie_favorite,total_size,all_watched,all_missing'
