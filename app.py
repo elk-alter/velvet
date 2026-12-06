@@ -28,6 +28,7 @@ UI_ASSETS={
  '/disk_file_view.js':('disk_file_view.js','text/javascript'),
  '/manager_routes.js':('manager_routes.js','text/javascript'),
  '/management.css':('management.css','text/css'),
+ '/actor_portrait.js':('actor_portrait.js','text/javascript'),
  '/browse.js':('browse.js','text/javascript'),
  '/server_browse.js':('server_browse.js','text/javascript'),
  '/metadata_repair.js':('metadata_repair.js','text/javascript'),
@@ -125,7 +126,7 @@ ensure_video_ids(db,DATA)
 from velvet.media_libraries import MediaLibraries,canonical
 from velvet.network_checks import NetworkChecks
 from velvet.source_catalog import SourceCatalog,NATIVE_SOURCES
-from velvet.people_catalog import PeopleCache,FacetCatalog,actor_key
+from velvet.people_catalog import PeopleCache,FacetCatalog,PortraitOverrides,actor_key
 from velvet.library_governance import CatalogGovernance,actor_state,actor_names,display_tags,record as catalog_record,save_record
 from velvet.artwork_store import ArtworkStore
 LIBRARIES=MediaLibraries(db)
@@ -134,6 +135,7 @@ DIRECTORY_POLICY=DirectoryPolicy(db,LIBRARIES)
 SOURCES=SourceCatalog(lambda path:external_amane_request(path),config)
 NETWORK=NetworkChecks(config,lambda:external_amane_request('metadata?limit=1'),external_probe=lambda ids:external_amane_request('network/check',{'source_ids':ids} if ids else {}),external_sources=lambda:list(dict.fromkeys(s for route in SOURCES.snapshot()['upstream']['routes'].values() for s in route)))
 PEOPLE=PeopleCache(db,DATA,config,lambda path:external_amane_request(path),lambda url:actor_image_bytes(url))
+PORTRAITS=PortraitOverrides(db)
 CATEGORIES=FacetCatalog(db,library_config)
 CATEGORIES.filter_rows=LIBRARIES.filter_rows
 ARTWORK=ArtworkStore(db,DATA,lambda url,target,engine,referer:download_still(url,target,engine,referer))
@@ -282,8 +284,10 @@ def classify(row,configuration=None):
   if isinstance(rule,dict) and rule.get('tag') and any(str(word).casefold() in text for word in rule.get('keywords',[]) if str(word).strip()):add(rule['tag'],'自定义关键词规则')
  return ', '.join(reasons),json.dumps(reasons,ensure_ascii=False)
 
-def cached_portrait(name):
+def cached_portrait(name, overrides=None):
  key=actor_key(name)
+ overrides=PORTRAITS.revisions() if overrides is None else overrides
+ if key in overrides:return '/actor-image/'+key+'?local='+overrides[key]
  return '/actor-image/'+key if (DATA/'actors'/(key+'.jpg')).is_file() else ''
 
 GOVERNANCE=CatalogGovernance(db,legacy_tag_configuration,LIBRARIES.filter_rows,classify,cached_portrait)
@@ -789,31 +793,42 @@ def detect_duplicates():
  finally:LEASES.release(lease)
 
 def actor_library():
+ BROWSE.refresh()
  with db() as c:
-  videos=[dict(r) for r in c.execute('SELECT * FROM videos WHERE missing=0')]
-  prefs={r['name']:dict(r) for r in c.execute('SELECT * FROM actor_preferences')}
   identities=actor_state(c)
- videos=LIBRARIES.filter_rows(videos)
- people={}
- for video in videos:
-  for name in actor_names(identities,video['id'],video.get('actors')):
-   person=people.setdefault(name,{'name':name,'rating':prefs.get(name,{}).get('rating',0),'favorite':prefs.get(name,{}).get('favorite',0),'movie_keys':set(),'file_count':0})
-   person['file_count']+=1
-   movie=video['code'].strip().upper() or presentation(video)['part_key'] or video['path'];person['movie_keys'].add(movie)
+  prefs={r['name']:dict(r) for r in c.execute('SELECT * FROM actor_preferences')}
+  people={}
+  for row in c.execute("""SELECT actor.value AS name,COUNT(DISTINCT l.movie_key) AS movie_count,
+    COUNT(*) AS file_count FROM browse_projection p JOIN media_links l ON l.video_id=p.video_id
+    JOIN videos v ON v.id=p.video_id JOIN json_each(p.actors) actor
+    WHERE p.visible=1 AND v.missing=0 GROUP BY actor.value"""):
+   name=row['name']
+   people[name]=dict(row,rating=prefs.get(name,{}).get('rating',0),favorite=prefs.get(name,{}).get('favorite',0))
  for name,pref in prefs.items():
-  if name not in identities['aliases'] and name not in people and (pref['favorite'] or pref['rating']):people[name]=dict(pref,movie_keys=set(),file_count=0)
- result=[];profiles=PEOPLE.profiles()
+  if name not in identities['aliases'] and name not in people and (pref['favorite'] or pref['rating']):
+   people[name]=dict(pref,movie_count=0,file_count=0)
+ result=[];profiles=PEOPLE.profiles();overrides=PORTRAITS.revisions()
  for person in people.values():
   profile=profiles.get(person['name'],{})
   try:person.update(json.loads(profile.get('profile') or '{}'))
   except ValueError:pass
-  key=actor_key(person['name']);portrait=DATA/'actors'/(key+'.jpg')
-  person['portrait']='/actor-image/'+key+'?v='+str(int(profile.get('updated',0))) if portrait.is_file() else ''
-  person['identity_aliases']=[name for name,target in identities['aliases'].items() if target==person['name']]
-  if not person['portrait']:
-   person['portrait']=next((portrait for name in person['identity_aliases'] if (portrait:=cached_portrait(name))), '')
-  person['portrait_source']=profile.get('origin','');person['portrait_error']=profile.get('error','')
-  person['movie_count']=len(person.pop('movie_keys'));result.append(person)
+  name=person['name']
+  person['identity_aliases']=[alias for alias,target in identities['aliases'].items() if target==name]
+  person['portrait_revision']=overrides.get(actor_key(name),'')
+  person['portrait']=''
+  person['portrait_source']=''
+  for candidate in (name,*person['identity_aliases']):
+   url=cached_portrait(candidate,overrides)
+   if url:
+    cached=profiles.get(candidate,{})
+    if actor_key(candidate) in overrides:
+     person['portrait'],person['portrait_source']=url,'本地选图'
+    else:
+     person['portrait']=url+'?v='+str(int(cached.get('updated',0)))
+     person['portrait_source']=cached.get('origin','')
+    break
+  person['portrait_error']=profile.get('error','')
+  result.append(person)
  return sorted(result,key=lambda p:(-p['favorite'],-p['rating'],-p['movie_count'],p['name']))
 
 def duplicate_groups():
@@ -1237,6 +1252,8 @@ class Handler(BaseHTTPRequestHandler):
    if path.startswith('/actor-image/'):
     key=path.rsplit('/',1)[-1]
     if not re.fullmatch(r'[a-f0-9]{64}',key):raise ValueError('头像标识无效')
+    local_image=PORTRAITS.image(key)
+    if local_image is not None:return self.send(local_image,'image/png')
     image_path=DATA/'actors'/(key+'.jpg')
     if not image_path.is_file():return self.send({},status=404)
     payload=image_path.read_bytes();kind='image/png' if payload.startswith(b'\x89PNG') else 'image/webp' if payload.startswith(b'RIFF') else 'image/jpeg'
@@ -1449,7 +1466,8 @@ class Handler(BaseHTTPRequestHandler):
   try:
    length=int(self.headers.get('Content-Length',0))
    selection_request=urlparse(self.path).path in ('/api/storage/selection','/api/storage/query-plan','/api/organization/prepare','/api/organization/selection-review','/api/storage/revise')
-   if length>(2000000 if selection_request else 100000):raise ValueError('请求过大')
+   body_limit=2000000 if selection_request else 250000 if urlparse(self.path).path=='/api/actor-portrait' else 100000
+   if not 0<=length<=body_limit:raise ValueError('请求过大')
    a=json.loads(self.rfile.read(length) or '{}');path=urlparse(self.path).path
    if path!='/api/organization/selection-review':DB_REVISION+=1
    if RESTORING.is_set():raise ValueError('恢复中，请稍后操作')
@@ -1663,6 +1681,12 @@ class Handler(BaseHTTPRequestHandler):
     ARTWORK.retry(row['id'])
     if not AMANE_LOCK.locked():SYNC_CANCEL.clear()
     threading.Thread(target=ARTWORK.process,args=(SYNC_CANCEL,),kwargs={'video_id':row['id']},daemon=True).start();return self.send({'ok':True})
+   elif path=='/api/actor-portrait':
+    name=a.get('name')
+    if not isinstance(name,str) or not any(p['name']==name for p in actor_library()):
+     raise ValueError('请选择当前演员库中的演员')
+    if 'pixels' not in a:raise ValueError('缺少裁剪图像')
+    return self.send({'revision':PORTRAITS.save(name,a['pixels'],a.get('expected'))})
    elif path=='/api/actors-sync':
     names=a.get('names');known={p['name'] for p in actor_library()}
     if not isinstance(names,list) or any(not isinstance(n,str) or n not in known for n in names):raise ValueError('只能同步当前演员库中的演员')

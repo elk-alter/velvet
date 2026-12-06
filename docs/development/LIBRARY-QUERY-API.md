@@ -1,5 +1,11 @@
 # 片库查询：alpha.6开发后端
 
+## Beta.5 演员接口
+
+演员目录按片库可见分段、作品标识和人工身份关系统计。演员筛选的影片卡片返回 `actor_credits`，每项包含本地署名 `name` 和 `source`，涵盖当前展示版本的可见分段。手动字段、NFO 和刮削资料保留各自的来源标识。有来源提供演员字段出处时优先使用该值。来源返回的艺名只参与搜索，身份关系由既有合并和拆分操作维护。
+
+`GET /api/actors` 的 `portrait_revision` 表示该身份自己的本地头像版本。管理员使用 `POST /api/actor-portrait` 传入 `name`、上次读取的 `expected` 和 `pixels`。裁剪在浏览器完成，像素为固定 192 × 240 RGBA 的 Base64，清除覆盖传 JSON null。版本失配时刷新后重新编辑。图片由原 `/actor-image/<key>` 路径返回，使用本地头像时 URL 包含其内容摘要。
+
 尚未稳定的内部契约，主片库已使用分页与按需资料；部分旧管理消费者仍保留全量/api/library。接口接入不能单独作为A6-20–22整体验收证据；当前限制见[进度](../ALPHA6-PROGRESS.md)和[性能](../ALPHA6-PERFORMANCE.md)。沿用本机Host及NAS Basic鉴权；GET不绕过访问控制。
 
 ## Beta.4 开发接口

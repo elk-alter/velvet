@@ -20,6 +20,62 @@ def image_payload(payload):
     return len(payload)<=12_000_000 and (payload.startswith(b'\xff\xd8') or payload.startswith(b'\x89PNG') or payload.startswith(b'RIFF'))
 
 
+class PortraitOverrides:
+    """User-selected crops live in the same database snapshot as actor preferences."""
+
+    width, height = 192, 240
+
+    def __init__(self, db):
+        self.db = db
+        with db() as c:
+            c.execute("""CREATE TABLE IF NOT EXISTS actor_portrait_overrides(
+                key TEXT PRIMARY KEY, revision TEXT NOT NULL, image BLOB NOT NULL)""")
+
+    def revisions(self):
+        with self.db() as c:
+            return dict(c.execute('SELECT key,revision FROM actor_portrait_overrides'))
+
+    def image(self, key):
+        with self.db() as c:
+            row = c.execute('SELECT image FROM actor_portrait_overrides WHERE key=?', (key,)).fetchone()
+        return row[0] if row else None
+
+    def save(self, name, pixels, expected):
+        key = actor_key(name)
+        image = None if pixels is None else self.encode(pixels)
+        revision = hashlib.sha256(image).hexdigest() if image else ''
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            row = c.execute('SELECT revision FROM actor_portrait_overrides WHERE key=?', (key,)).fetchone()
+            if (row[0] if row else '') != expected:
+                raise ValueError('头像已被修改，请刷新后再试')
+            if image:
+                c.execute('INSERT OR REPLACE INTO actor_portrait_overrides VALUES(?,?,?)', (key, revision, image))
+            else:
+                c.execute('DELETE FROM actor_portrait_overrides WHERE key=?', (key,))
+        return revision
+
+    @classmethod
+    def encode(cls, pixels):
+        import base64
+        import struct
+        import zlib
+        # Only accept fixed-size canvas pixels. Metadata and the source image stay on the client.
+        stride = cls.width * 4
+        if not isinstance(pixels, str) or len(pixels) != (stride * cls.height + 2) // 3 * 4:
+            raise ValueError('头像裁剪尺寸无效')
+        raw = base64.b64decode(pixels, validate=True)
+        if len(raw) != stride * cls.height:
+            raise ValueError('头像裁剪数据无效')
+
+        def chunk(kind, data):
+            return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
+
+        header = struct.pack('>IIBBBBB', cls.width, cls.height, 8, 6, 0, 0, 0)
+        scanlines = b''.join(b'\0' + raw[i:i+stride] for i in range(0, len(raw), stride))
+        return bytes.fromhex('89504e470d0a1a0a') + chunk(b'IHDR', header) + chunk(b'IDAT', zlib.compress(scanlines)) + chunk(b'IEND', b'')
+
+
 class PeopleCache:
     def __init__(self, db, data, config, request, image_loader):
         self.db,self.data,self.config,self.request,self.image_loader=db,Path(data),config,request,image_loader

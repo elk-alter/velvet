@@ -1,5 +1,9 @@
 # 测试与验证规范
 
+## Beta.5 演员流程
+
+运行 `python scripts/check_actor_profile.py`，使用系统 Edge 和 Playwright。脚本在临时片库和空闲回环端口验证 1280px 与 390px 下的搜索、逐片署名、裁剪像素、刷新及恢复自动头像。服务端的身份、偏好与完整备份回归见 `tests/test_library_governance.py`、`tests/test_people_catalog.py` 和 `tests/test_full_backup.py`。
+
 ## 通用命令
 
 ```bash

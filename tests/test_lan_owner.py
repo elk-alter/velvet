@@ -91,6 +91,27 @@ class LanOwnerTests(unittest.TestCase):
         self.assertEqual(result.scheme + '://' + result.netloc, self.origin)
         return result.path + '?' + result.query
 
+    def test_owner_can_save_and_restore_a_local_portrait_over_https(self):
+        import base64
+        from velvet.people_catalog import actor_key
+        ident = fixtures.FeatureTests.add(self, 'Portrait.mp4', b'synthetic', 'DEM-120')
+        with self.app.db() as c:
+            c.execute("UPDATE videos SET actors='Fixture Actor' WHERE id=?", (ident,))
+        cookie = self.sign_in()
+        headers = {**cookie, 'Content-Type': 'application/json', 'X-Velvet-Token': self.app.TOKEN}
+        pixels = base64.b64encode(bytes([33, 44, 55, 255]) * (192 * 240)).decode()
+        body = {'name': 'Fixture Actor', 'expected': '', 'pixels': pixels}
+        status, _, data = self.request('/api/actor-portrait', json.dumps(body), headers=headers)
+        self.assertEqual(status, 200, data)
+        revision = json.loads(data)['revision']
+        path = '/actor-image/' + actor_key('Fixture Actor')
+        status, info, image = self.request(path, headers=cookie)
+        self.assertEqual((status, info['Content-Type']), (200, 'image/png'))
+        self.assertTrue(image.startswith(bytes.fromhex('89504e470d0a1a0a')))
+        body.update(expected=revision, pixels=None)
+        self.assertEqual(self.request('/api/actor-portrait', json.dumps(body), headers=headers)[0], 200)
+        self.assertEqual(self.request(path, headers=cookie)[0], 404)
+
     def test_viewer_only_reads_shared_media_even_with_owner_token(self):
         folders = [self.root / name for name in ('shared', 'shared-private', 'shared/hidden')]
         for folder in folders:
@@ -136,6 +157,7 @@ class LanOwnerTests(unittest.TestCase):
                 self.assertEqual(self.request(route, headers={**cookie, 'Range': 'bytes=0-1'})[0], 404, route)
         for route in ('/api/context', '/api/actors', '/api/library/query', '/api/backups', '/workflow.js'):
             self.assertEqual(self.request(route, headers=cookie)[0], 404, route)
+        self.assertEqual(self.request('/api/actor-portrait', '{}', headers={**cookie, 'X-Velvet-Token': self.app.TOKEN})[0], 403)
         self.assertEqual(self.request('/api/backup', '{}', headers={**cookie, 'X-Velvet-Token': self.app.TOKEN})[0], 403)
         owner = self.sign_in()
         self.assertEqual(self.request(f'/media/{private}', headers=owner)[2], b'secret')

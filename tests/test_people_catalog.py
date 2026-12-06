@@ -66,6 +66,33 @@ class PeopleCatalogTests(unittest.TestCase):
         self.assertFalse((self.root/'actors'/(actor_key('Actor')+'.jpg')).exists())
         with self.assertRaises(ValueError):cache.start(['x']*37)
 
+    def test_local_portrait_crop_survives_refresh_and_rejects_stale_edits(self):
+        import base64
+        from velvet.people_catalog import PortraitOverrides
+        cache = PeopleCache(self.db, self.root, lambda: {}, lambda path: {}, lambda url: b'')
+        overrides = PortraitOverrides(self.db)
+        pixels = base64.b64encode(bytes([50, 90, 110, 255]) * (192 * 240)).decode()
+        key = actor_key('Synthetic')
+        revision = overrides.save('Synthetic', pixels, '')
+        cache.index = lambda: {}
+        self.run_cache(cache, ['Synthetic'], True)
+        self.assertEqual(overrides.revisions()[key], revision)
+        self.assertTrue(overrides.image(key).startswith(bytes.fromhex('89504e470d0a1a0a')))
+        with self.assertRaises(ValueError):
+            overrides.save('Synthetic', None, '')
+        with self.assertRaises(ValueError):
+            overrides.save('Synthetic', 'YQ==', revision)
+        self.assertEqual(overrides.save('Synthetic', None, revision), '')
+        self.assertIsNone(overrides.image(key))
+
+    def test_original_credit_after_alias_split_and_multi_actor(self):
+        from velvet.library_governance import credited_names
+        state = {'aliases': {'Early': 'Later'}, 'assignments': {'9': {'Early': 'Other'}}}
+        self.assertEqual(credited_names(state, 1, 'Early, Later, Guest', 'Later'), ['Early', 'Later'])
+        self.assertEqual(credited_names(state, 9, 'Early, Guest', 'Later'), [])
+        self.assertEqual(credited_names(state, 9, 'Early, Guest', 'Other'), ['Early'])
+        self.assertEqual(credited_names(state, 2, '', 'Later'), [])
+
     def test_categories_count_movies_not_versions_and_keep_preferences(self):
         with self.db() as c:
             for i in (1,2):

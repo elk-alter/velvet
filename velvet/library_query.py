@@ -16,7 +16,7 @@ from .media_libraries import canonical
 from .media_presentation import projection_presentation, recognition
 
 
-from .library_governance import actor_state,actor_names,display_tags,record,save_record
+from .library_governance import actor_state,actor_names,credited_names,actor_credit_source,display_tags,record,save_record
 
 
 class LibraryQueryChanged(ValueError):pass
@@ -538,6 +538,8 @@ class LibraryQuery:
                 c.executemany('INSERT OR IGNORE INTO browse_results VALUES(?,?,?)',((ident,index,json.dumps(item)) for index,item in enumerate(items,offset)))
             else:
                 items=[json.loads(row[0]) for row in cached]
+            credit_state = actor_state(c) if criteria['actor'] else None
+            credit_columns = ', v.id,v.actors,v.source,v.locked_fields,v.amane_snapshot' if credit_state is not None else ''
             for item in items:
                 if item['kind']=='collection':
                     item['custom_cover']=self.collection_cover(c,item['id'])
@@ -546,12 +548,22 @@ class LibraryQuery:
                 if not row:raise LibraryQueryChanged('作品版本已变化，请重新查询')
                 fields={'title':'display_title','height':'min_height','duration':'total_duration','size':'total_size','position':'max_position','watched':'all_watched','missing':'all_missing','favorite':'movie_favorite','mtime':'movie_mtime'}
                 item.update({key:row[column] for key,column in fields.items()})
-                flags=c.execute('''
-                    SELECT p.marks
+                flags=c.execute(f'''
+                    SELECT p.marks{credit_columns}
                     FROM media_links l JOIN browse_projection p ON p.video_id=l.video_id AND p.visible=1
                     JOIN videos v ON v.id=l.video_id
                     WHERE l.movie_key=? AND l.version_key=?
                 ''',(item['movie_key'],item['version_key']))
+                if credit_state is not None:
+                    flags = list(flags)
+                    credits = []
+                    for file in flags:
+                        source = actor_credit_source(file)
+                        for raw in credited_names(credit_state, file['id'], file['actors'], criteria['actor']):
+                            credit = {'name': raw, 'source': source}
+                            if credit not in credits:
+                                credits.append(credit)
+                    item['actor_credits'] = credits
                 resolved=[json.loads(file['marks']) for file in flags]
                 for flag in ('domestic','amateur'):
                     item[flag]=any(file[flag] for file in resolved)

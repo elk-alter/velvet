@@ -33,10 +33,33 @@ def actor_state(connection):
     return record(connection,'actor_identity',{'aliases':{},'assignments':{}})
 
 
+def actor_signatures(state, video_id, raw):
+    assignments = state['assignments'].get(str(video_id), {})
+    aliases = state['aliases']
+    return {name: assignments.get(name, aliases.get(name, name)) for name in names(raw)}
+
+
 def actor_names(state, video_id, raw):
-    aliases=state['aliases']
-    assignments=state['assignments'].get(str(video_id),{})
-    return list(dict.fromkeys(assignments.get(name,aliases.get(name,name)) for name in names(raw)))
+    return list(dict.fromkeys(actor_signatures(state, video_id, raw).values()))
+
+
+def credited_names(state, video_id, raw, actor):
+    return [name for name, identity in actor_signatures(state, video_id, raw).items() if identity == actor]
+
+
+def actor_credit_source(row):
+    if 'actors' in json.loads(row['locked_fields'] or '[]'):
+        return 'manual'
+    source = row['source']
+    if source in ('online', 'amane'):
+        try:
+            fields = json.loads(row['amane_snapshot'] or '{}').get('field_sources') or {}
+            origin = fields.get('actors')
+            if isinstance(origin, str) and origin.strip():
+                return origin.strip()
+        except (ValueError, AttributeError):
+            pass
+    return source
 
 
 class CatalogGovernance:

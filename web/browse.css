@@ -285,3 +285,10 @@ html.privacyMode .cardPreviewAction,#grid[data-selecting="true"] .cardPreviewAct
 .privacyMode.privacyText .movieCard .info>b:not(:has(.movieCardOpen)){visibility:hidden}
 .privacyMode.privacyText :is(#q,#diskRoot,#diskTarget,input[data-index]){color:transparent;caret-color:var(--text)}
 @media(max-width:600px){.catalogEditorRow{grid-template-columns:minmax(0,1fr)}}
+
+.portraitEditor {display:grid;gap:1rem}
+.portraitEditor canvas {max-width:100%;border-radius:12px;justify-self:center}
+.portraitEditor fieldset {display:grid;gap:.5rem}
+.portraitEditor fieldset label {display:grid;grid-template-columns:6em 1fr;align-items:center}
+.portraitEditor [role=status]:empty {display:none}
+html.privacyMode .portraitEditor canvas {visibility:hidden}

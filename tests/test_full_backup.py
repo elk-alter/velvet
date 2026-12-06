@@ -59,6 +59,39 @@ class FullBackupTests(unittest.TestCase):
         restore(elsewhere, archive)
         self.assertFalse((elsewhere / 'lan').exists())
 
+    def test_actor_crop_preferences_and_credited_identity_restore_together(self):
+        import base64
+        from contextlib import contextmanager
+        from velvet.people_catalog import PortraitOverrides, actor_key
+        from velvet.library_governance import actor_state, save_record, credited_names
+
+        @contextmanager
+        def db():
+            with closing(sqlite3.connect(self.data/'library.db')) as connection, connection:
+                yield connection
+
+        with db() as c:
+            c.execute("CREATE TABLE app_state(name TEXT PRIMARY KEY,value TEXT)")
+            c.execute("CREATE TABLE actor_preferences(name TEXT PRIMARY KEY,rating INTEGER,favorite INTEGER)")
+            c.execute("INSERT INTO actor_preferences VALUES('Later',4,1)")
+            save_record(c, 'actor_identity', {'aliases': {'Early': 'Later'}, 'assignments': {}})
+        overrides = PortraitOverrides(db)
+        pixels = base64.b64encode(bytes([20, 40, 80, 255]) * (192 * 240)).decode()
+        revision = overrides.save('Later', pixels, '')
+        expected_image = overrides.image(actor_key('Later'))
+        archive = self.root/'actors.zip'
+        create(self.data, archive)
+        overrides.save('Later', None, revision)
+        with db() as c:
+            c.execute('DELETE FROM actor_preferences')
+            save_record(c, 'actor_identity', {'aliases': {}, 'assignments': {}})
+        restore(self.data, archive)
+        self.assertEqual(overrides.revisions()[actor_key('Later')], revision)
+        self.assertEqual(overrides.image(actor_key('Later')), expected_image)
+        with db() as c:
+            self.assertEqual(c.execute('SELECT rating,favorite FROM actor_preferences').fetchone(), (4, 1))
+            self.assertEqual(credited_names(actor_state(c), 7, 'Early', 'Later'), ['Early'])
+
     def test_restore_cannot_discard_physical_operation_history(self):
         archive=self.root/'before-operations.zip';create(self.data,archive)
         with closing(sqlite3.connect(self.data/'library.db')) as c, c:
