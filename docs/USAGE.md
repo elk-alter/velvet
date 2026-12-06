@@ -90,7 +90,9 @@ FFmpeg 与 ffprobe 放进 PATH 或 `tools/`。缺少时仍能建立文件索引�
 
 头显与主机连接同一 Wi-Fi 后，可在 PICO 浏览器中打开手机使用的 Velvet 局域网 HTTPS 地址，登录、筛选 VR，再尝试网页播放。当前网页使用普通视频播放器，播放格式支持由浏览器决定。
 
-需要沉浸式投影时，可在 Windows 为所选 VR 文件夹设置只读 SMB 共享，在 PICO 4 安装 4XVR，进入「Network → SMB」访问主机并串流。按片源选择 180°/360° 和左右/上下布局。共享账户和权限在 Windows 中设置。从 Velvet 卡片直接调起 4XVR 尚待集成和实机验证。[4XVR 网络播放说明](https://www.4xvr.net/nd.jsp?id=32) · [PICO 商店](https://store.picoxr.com/cn/detail/1/7278276366968291383)
+Beta.7 开发版在局域网影片详情提供「在 PICO 上播放」。选择片源的画面格式，例如「180° 左右」，点「打开 PICO 系统播放器」。头显使用桌面浏览器标识时，可以从「用手机播放器 → PICO 头显」进入。此操作向本机播放器传递当前分段的临时 HTTPS 串流地址。若系统没有接收跳转，点「网页播放」，再用视频控件全屏。
+
+PICO 公开的 Android 调用文档列出至 Neo 3 系列，PICO 4 当前固件是否向浏览器开放该入口仍需实机验证。希望直接用头显自带功能看电脑视频时，Windows 侧也可使用官方远程播放助手，通过同一 Wi-Fi 串流。[PICO 播放器接口](https://sdk.picovr.com/docs/VideoPlayer/chapter_two.html) · [官方支持机型说明](https://sdk.picovr.com/docs/VideoPlayer/chapter_one.html) · [PICO 远程播放助手](https://www.picoxr.com/cn/software/remote-play-assistant)
 
 ## 重复对比
 

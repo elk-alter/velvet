@@ -9,7 +9,33 @@ const LANPlayer = (() => {
   return link;
  }
 
- async function prepare(target, id) {
+ function isPico() {
+  return /pico(?:browser|neo|[ _-]?[0-9]|[ _-]?vr)|\bpico\b/i.test(navigator.userAgent);
+ }
+
+ function addPicoControls(actions, url, status, playInBrowser) {
+  const modes = document.createElement('select');
+  modes.setAttribute('aria-label', '画面格式');
+  for (const [value, label] of [['0','平面'],['13','180° 左右'],['11','180° 上下'],['10','180° 单眼'],
+    ['5','360° 左右'],['3','360° 上下'],['2','360° 单眼']]) {
+   modes.add(new Option(label, value));
+  }
+  const launch = choice('打开 PICO 系统播放器', '');
+  const update = () => {
+   launch.href = 'intent:#Intent;action=picovr.intent.action.player;S.uri=' + encodeURIComponent(url.href)
+    + ';S.title=Velvet;S.videoSource=0;S.videoType=' + modes.value + ';end';
+  };
+  modes.onchange = update;
+  update();
+  launch.onclick = () => {status.textContent = '若系统播放器没有打开，可点「网页播放」并在视频控件中全屏。';};
+  const browser = document.createElement('button');
+  browser.type = 'button';
+  browser.textContent = '网页播放';
+  browser.onclick = playInBrowser;
+  actions.append(modes, launch, browser);
+ }
+
+ async function prepare(target, id, playInBrowser) {
   const status = document.createElement('p');
   status.setAttribute('role', 'status');
   status.textContent = '正在生成局域网播放地址…';
@@ -45,14 +71,26 @@ const LANPlayer = (() => {
     }
    };
    const encoded = encodeURIComponent(url.href);
-   actions.append(choice('在 nPlayer 播放', 'nplayer-' + url.href),
+   if (isPico()) {
+    status.textContent = '选择片源的画面格式，再打开系统播放器';
+    addPicoControls(actions, url, status, playInBrowser);
+    actions.append(copy);
+   } else {
+    actions.append(choice('在 nPlayer 播放', 'nplayer-' + url.href),
     choice('在 Infuse 播放', 'infuse://x-callback-url/play?url=' + encoded),
     choice('在 VLC 播放', 'vlc-x-callback://x-callback-url/stream?url=' + encoded), copy);
+    const more = document.createElement('details');
+    const heading = document.createElement('summary');
+    heading.textContent = 'PICO 头显';
+    more.append(heading);
+    addPicoControls(more, url, status, playInBrowser);
+    actions.append(more);
+   }
    target.append(actions);
   } catch (error) {
    if (status.isConnected) status.textContent = error.message || '暂时无法生成播放地址';
   }
  }
 
- return {prepare};
+ return {prepare, isPico};
 })();

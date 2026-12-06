@@ -4,7 +4,7 @@ const detailBody=detail.querySelector('.dialogBody');
 const originalFigure=$('coverPreview').parentElement;
 const playbackActions=detailBody.querySelector('.playback-actions');
 const phonePlayer=document.createElement('button');
-phonePlayer.type='button';phonePlayer.textContent='用手机播放器';phonePlayer.hidden=true;
+phonePlayer.type='button';phonePlayer.textContent=LANPlayer.isPico()?'在 PICO 上播放':'用手机播放器';phonePlayer.hidden=true;
 phonePlayer.onclick=()=>FilmPlayback.phone();
 const hostPlayer=$('externalPlayback'),hostFolder=$('revealPlayback');
 hostPlayer.before(phonePlayer);

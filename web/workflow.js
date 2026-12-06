@@ -251,7 +251,7 @@ const FilmPlayback=(()=>{
   if(!library.lan_owner||!selected?.id||selected.missing)return;
   const target=$('lanPlayerLinks');
   $('filmPlayback').hidden=false;
-  LANPlayer.prepare(target,selected.id);
+  LANPlayer.prepare(target,selected.id,()=>internalPlay());
   target.scrollIntoView({block:'nearest'});
  }
  player.addEventListener('loadedmetadata',()=>{if(active)showAudio()});

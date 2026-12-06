@@ -137,13 +137,13 @@ function selectPlayback(part) {
   playbackCleanup();
   const methods = element('play-methods');
   const browser = node('button', '浏览器播放');
-  const phone = node('button', '用手机播放器');
+  const phone = node('button', LANPlayer.isPico() ? '在 PICO 上播放' : '用手机播放器');
   browser.type = phone.type = 'button';
   browser.disabled = phone.disabled = part.missing;
   browser.onclick = () => play(part);
   phone.onclick = () => {
     playbackCleanup();
-    LANPlayer.prepare(element('player'), part.id);
+    LANPlayer.prepare(element('player'), part.id, () => play(part));
   };
   methods.replaceChildren(browser, phone);
 }
