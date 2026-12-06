@@ -4,7 +4,7 @@ const detailBody=detail.querySelector('.dialogBody');
 const originalFigure=$('coverPreview').parentElement;
 const playbackActions=detailBody.querySelector('.playback-actions');
 const phonePlayer=document.createElement('button');
-phonePlayer.type='button';phonePlayer.textContent=LANPlayer.isPico()?'在 PICO 上播放':'用手机播放器';phonePlayer.hidden=true;
+phonePlayer.type='button';phonePlayer.hidden=true;
 phonePlayer.onclick=()=>FilmPlayback.phone();
 const hostPlayer=$('externalPlayback'),hostFolder=$('revealPlayback');
 hostPlayer.before(phonePlayer);
@@ -124,6 +124,7 @@ function showMovieDetail(id,exact=false){
  hostPlayer.hidden=hostFolder.hidden=Boolean(library.server_mode);
  hostPlayer.textContent=library.lan_owner?'在主机上播放':'系统播放器';
  hostFolder.textContent=library.lan_owner?'在主机打开目录':'打开所在目录';
+ phonePlayer.textContent=LANPlayer.isPico()?'VR 全屏播放':'用手机播放器';
  phonePlayer.hidden=!library.lan_owner;phonePlayer.disabled=Boolean(v.missing);
  $('coverPreview').style.display='block';$('coverPreview').dataset.fallback='0';$('coverPreview').src='/thumb/'+v.id+'-poster.jpg';$('coverPreview').onerror=function(){if(this.dataset.fallback==='0'){this.dataset.fallback='1';this.src='/thumb/'+v.id+'-cover.jpg'}else this.style.display='none'};
  renderSelectedFilmSummary();

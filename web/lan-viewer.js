@@ -137,15 +137,19 @@ function selectPlayback(part) {
   playbackCleanup();
   const methods = element('play-methods');
   const browser = node('button', '浏览器播放');
-  const phone = node('button', LANPlayer.isPico() ? '在 PICO 上播放' : '用手机播放器');
+  const phone = node('button', LANPlayer.isPico() ? 'VR 全屏播放' : '用手机播放器');
   browser.type = phone.type = 'button';
   browser.disabled = phone.disabled = part.missing;
   browser.onclick = () => play(part);
   phone.onclick = () => {
-    playbackCleanup();
-    LANPlayer.prepare(element('player'), part.id, () => play(part));
+    if (LANPlayer.isPico()) play(part, true);
+    else {
+      playbackCleanup();
+      LANPlayer.prepare(element('player'), part.id, () => play(part, true));
+    }
   };
   methods.replaceChildren(browser, phone);
+  if (LANPlayer.isPico() && !part.missing) methods.append(LANPlayer.formatLink(part.id));
 }
 
 function useSearch(value) {
@@ -204,25 +208,53 @@ async function openDetail(id) {
   }
 }
 
-async function play(part) {
+async function play(part, fullscreen = false) {
+  const target = element('player');
+  const current = target.querySelector('video');
+  if (fullscreen && current?.getAttribute('src') === '/media/' + part.id && !current.error && !current.ended) {
+    if (current.paused) current.play().catch(() => {});
+    LANPlayer.fullscreen(current, () => {
+      if (current.isConnected) target.querySelector('[role=status]').textContent = LANPlayer.fullscreenHint;
+    });
+    return;
+  }
   playbackCleanup();
   state.player = new AbortController();
   const {signal} = state.player;
-  const target = element('player');
-  const unsupported = () => { target.textContent = '浏览器无法播放此格式，可以用手机播放器直接串流。'; };
-  target.textContent = '正在检查播放资源…';
+  const video = node('video');
+  video.controls = true;
+  video.playsInline = true;
+  video.preload = 'metadata';
+  const notice = node('p', '正在检查播放资源…');
+  notice.setAttribute('role', 'status');
+  target.replaceChildren(notice);
+  const retry = () => play(part, fullscreen);
+  const unsupported = () => {
+    playbackCleanup();
+    target.textContent = LANPlayer.isPico() ? '头显浏览器无法解码此格式，请选择其他视频版本。' : '浏览器无法播放此格式，可以用手机播放器直接串流。';
+  };
+  video.addEventListener('error', () => {
+    if (signal.aborted) return;
+    if (video.error?.code === 3 || video.error?.code === 4) unsupported();
+    else { playbackCleanup(); showRetry(target, '暂时无法读取视频', retry); }
+  });
+  function startVideo() {
+    target.prepend(video);
+    video.src = '/media/' + part.id;
+    video.play().catch(() => {});
+  }
+  if (fullscreen) {
+    startVideo();
+    LANPlayer.fullscreen(video, () => { if (!signal.aborted) notice.textContent = LANPlayer.fullscreenHint; });
+  }
   try {
     const info = await get('/api/playback-info?id=' + part.id, signal);
     if (signal.aborted) return;
     if (info.state !== 'ready') throw new Error('视频当前离线或无法读取，请检查主机媒体库');
-    const video = node('video');
     if (info.type && !video.canPlayType(info.type)) {
       unsupported();
       return;
     }
-    video.controls = true;
-    video.playsInline = true;
-    video.preload = 'metadata';
     for (const option of info.tracks) {
       const track = node('track');
       track.kind = 'subtitles';
@@ -231,14 +263,8 @@ async function play(part) {
       track.src = '/api/playback-subtitle?' + new URLSearchParams({id: part.id, track: option.id});
       video.append(track);
     }
-    video.addEventListener('error', () => {
-      if (signal.aborted) return;
-      if (video.error?.code === 3 || video.error?.code === 4) unsupported();
-      else showRetry(target, '暂时无法读取视频', () => play(part));
-    });
-    target.replaceChildren(video);
-    video.src = '/media/' + part.id;
-    video.play().catch(() => {});
+    if (!fullscreen) startVideo();
+    if (notice.textContent !== LANPlayer.fullscreenHint) notice.textContent = '';
     get('/api/video-artwork/' + part.id, signal).then(artwork => {
       if (!signal.aborted) {
         state.artwork = artwork.items;
@@ -246,7 +272,7 @@ async function play(part) {
       }
     }).catch(() => {});
   } catch (error) {
-    if (!signal.aborted) showRetry(target, error.message, () => play(part));
+    if (!signal.aborted) { playbackCleanup(); showRetry(target, error.message, retry); }
   }
 }
 

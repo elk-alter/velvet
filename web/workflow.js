@@ -186,11 +186,11 @@ const FilmPlayback=(()=>{
    unreadable:'暂时无法读取视频。请检查 NAS 的媒体目录挂载和读取权限。',
    unsupported:'浏览器无法播放此格式。可从 NAS 共享目录用设备上的播放器打开原文件。'
   }[state];
-  const lanHint=library.lan_owner&&state==='unsupported'?'浏览器无法播放此格式，可以用手机播放器直接串流。':'';
+  const lanHint=library.lan_owner&&state==='unsupported'?(LANPlayer.isPico()?'头显浏览器无法解码此格式，请选择其他视频版本。':'浏览器无法播放此格式，可以用手机播放器直接串流。'):'';
   label.textContent=serverHint||lanHint||messages[state]||(state==='loading'?'正在准备播放…':'');
   const id=active?.id;
   actions.innerHTML=state==='offline'&&id?`<button onclick="DiskFileView.fromVideo(${id})">查看物理位置</button>`:
-   state==='unsupported'&&library.lan_owner?'<button onclick="FilmPlayback.phone()">用手机播放器</button>':
+   state==='unsupported'&&library.lan_owner&&!LANPlayer.isPico()?'<button onclick="FilmPlayback.phone()">用手机播放器</button>':
    (state==='unsupported'||state==='unreadable')&&!library.server_mode&&!library.lan_owner?'<button onclick="FilmPlayback.external()">使用系统播放器</button>':'';
  }
  function reset(){
@@ -251,7 +251,17 @@ const FilmPlayback=(()=>{
   if(!library.lan_owner||!selected?.id||selected.missing)return;
   const target=$('lanPlayerLinks');
   $('filmPlayback').hidden=false;
-  LANPlayer.prepare(target,selected.id,()=>internalPlay());
+  const startFullscreen=()=>{
+   if(!matches(selected.id)||player.ended||player.error)internalPlay();
+   else if(player.paused)player.play().catch(()=>{});
+   const owner=active;
+   target.replaceChildren(LANPlayer.formatLink(selected.id));
+   LANPlayer.fullscreen(player,()=>{
+    if(active===owner)target.prepend(document.createTextNode(LANPlayer.fullscreenHint+' '));
+   });
+  };
+  if(LANPlayer.isPico()){startFullscreen();return}
+  LANPlayer.prepare(target,selected.id,startFullscreen);
   target.scrollIntoView({block:'nearest'});
  }
  player.addEventListener('loadedmetadata',()=>{if(active)showAudio()});
