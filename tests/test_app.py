@@ -47,7 +47,10 @@ class LibraryTests(unittest.TestCase):
    with app.db() as c:self.assertEqual(c.execute('SELECT missing FROM videos').fetchone()[0],1)
    video.write_bytes(b'0123456789');app.scan()
    with app.db() as c:self.assertEqual(c.execute('SELECT missing FROM videos').fetchone()[0],0)
-   server=app.ThreadingHTTPServer(('127.0.0.1',0),app.Handler);thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+   server=app.ThreadingHTTPServer(('127.0.0.1',0),app.Handler)
+   # Wait for request handlers to release their database handles before unlinking the fixture on Windows.
+   server.daemon_threads=False
+   thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
    base='http://127.0.0.1:'+str(server.server_port)
    try:
     def req(path,data=None,headers=None):
