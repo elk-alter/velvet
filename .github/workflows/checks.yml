@@ -38,10 +38,6 @@ jobs:
         run: python -m pip install -r requirements.txt -r requirements-lan.txt
       - name: Check source files and documentation
         run: python scripts/release.py --check
-      - name: Run the full test suite
-        run: |
-          python -m unittest discover -s tests -t . -v 2>&1 | Tee-Object -FilePath suite.log
-          exit $LASTEXITCODE
       - name: Prepare Windows browser checks
         if: runner.os == 'Windows'
         run: |
@@ -88,6 +84,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $package = (Get-ChildItem -LiteralPath dist -Filter '*-windows.zip').FullName
           python scripts/check_windows_install.py --archive $package 2>&1 | Tee-Object -FilePath installer.log
+          exit $LASTEXITCODE
+      - name: Run the full test suite
+        run: |
+          python -m unittest discover -s tests -t . -v 2>&1 | Tee-Object -FilePath suite.log
           exit $LASTEXITCODE
       - name: Upload verification logs
         if: always()
