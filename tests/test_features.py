@@ -3,7 +3,11 @@ from pathlib import Path
 from . import ROOT
 class FeatureTests(unittest.TestCase):
  def setUp(self):
-  self.tmp=tempfile.TemporaryDirectory();self.root=Path(self.tmp.name);os.environ['VELVET_DATA']=str(self.root/'data')
+  self.tmp=tempfile.TemporaryDirectory()
+  # A generated directory can resemble a catalog number; keep it outside the fixture's media names.
+  self.root=Path(self.tmp.name)/'Synthetic library'
+  self.root.mkdir()
+  os.environ['VELVET_DATA']=str(self.root/'data')
   spec=importlib.util.spec_from_file_location('features',(ROOT / 'app.py'));self.app=importlib.util.module_from_spec(spec);spec.loader.exec_module(self.app)
  def tearDown(self):self.tmp.cleanup()
  def add(self,name,content,code):
