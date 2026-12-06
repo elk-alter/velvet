@@ -1,5 +1,16 @@
 # Velvet 开发接力
 
+## Beta.6 开发交接
+
+分支 `work/beta6-disks` 实现 B6-01 至 B6-03。开发验证使用独立 SQLite 和合成媒体。日用 8765 继续运行已发布的 Beta.5。
+
+- `velvet/disk_relink.py` 从完整哈希盘点和既有重复检查取证。人工关联与扫描共用同一校验、事务及位置登记逻辑。已有独立视频 ID 的两个条目进入重复审阅。
+- `velvet/movie_details.py` 仅在展开对比时读取版本证据。`velvet/organization_service.py` 提供目录身份建议，复用原任务的授权、恢复及撤销。
+- 定向复测可运行 `python -m unittest tests.test_beta6_relink tests.test_movie_details tests.test_organization_service`。指定 `VELVET_TEST_SECOND_VOLUME` 为另一个可写卷上的目录可复测跨卷复制与关联。测试在该目录中自行创建和清理临时子目录。
+- 公开预发布、成品升级与回滚、真实拔盘和 exFAT 分别记录。[交付台账](DELIVERY-STATUS.md)
+
+## Beta.5 已部署版本
+
 2026-12-06，Beta.5 已以提交 `dd0fcb4` 公开预发布，本机 Windows 日用 8765 已由公开 Windows ZIP 升级。原局域网地址的 HTTPS 登录页、片库查询、演员目录及头像编辑资源通过核验。旧 Beta.4 程序和升级前资料副本保留，回滚通过现有安装器进行。 [发行页](https://github.com/elk-alter/velvet/releases/tag/v0.1.0-beta.5) · [交付台账](DELIVERY-STATUS.md)
 
 B5-01 和 B5-02 已完成 Windows Edge 与 iPhone Safari 验收。下一版 Beta.6 聚焦多盘关联、版本对比和整理恢复，验收使用独立合成媒体与数据目录。 [版本需求](POST-ALPHA-PLAN.md) · [路线图](ROADMAP.md)

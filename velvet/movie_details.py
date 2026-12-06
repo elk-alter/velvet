@@ -1,5 +1,6 @@
 """Bounded per-work/version/part reads; no hierarchy hydration or media writes."""
 from .library_query import LibraryQueryChanged
+from .media_companions import SUBTITLE_EXTENSIONS
 from .media_presentation import resolution_label
 from .library_governance import actor_state,actor_names,display_tags
 from pathlib import Path
@@ -67,23 +68,72 @@ class MovieDetails:
     def compare_versions(self, connection, movie_key, versions):
         keys=[version['version_key'] for version in versions]
         placeholders=','.join('?' for _ in keys)
-        checks={row['version_key']:row for row in connection.execute(f'''
-            SELECT l.version_key,
-                SUM(CASE WHEN r.result='decode_error' THEN 1 ELSE 0 END) AS errors,
-                SUM(CASE WHEN r.result='probe_error' THEN 1 ELSE 0 END) AS probe_errors,
-                SUM(CASE WHEN r.result='passed' THEN 1 ELSE 0 END) AS passed
-            FROM media_links l
+        checks={}
+        quality={}
+        reviews=connection.execute(f"""
+            SELECT l.version_key,r.* FROM media_links l
             JOIN browse_projection p ON p.video_id=l.video_id AND p.visible=1
             JOIN videos v ON v.id=l.video_id AND COALESCE(v.missing,0)=0
             JOIN file_reviews r ON r.video_id=v.id AND r.size=v.size AND r.mtime=v.mtime
-            WHERE l.movie_key=? AND l.version_key IN ({placeholders}) AND COALESCE(r.auto_status,'')!='stale'
-            GROUP BY l.version_key
-        ''',(movie_key,*keys))}
+            WHERE l.movie_key=? AND l.version_key IN ({placeholders})
+                AND COALESCE(r.auto_status,'')!='stale' AND COALESCE(r.result,'')!='changed'
+        """,(movie_key,*keys))
+        for row in reviews:
+            key=row['version_key']
+            counts=checks.setdefault(key,{'passed':0,'errors':0,'probe_errors':0})
+            field={'passed':'passed','decode_error':'errors','probe_error':'probe_errors'}.get(row['result'])
+            if field:
+                counts[field]+=1
+            record=dict(row)
+            issues=self.review.describe(record,record,0)['issues']
+            signals={(issue['source'],issue.get('label') or issue['code']) for issue in issues
+                     if issue['source'] in ('manual','automatic','automatic_confirmed')}
+            by_signal=quality.setdefault(key,{})
+            for signal in signals:
+                by_signal[signal]=by_signal.get(signal,0)+1
+        devices = [(Path(r['root']),r['id'],r['snapshot']) for r in connection.execute("""
+            SELECT d.root,d.id,(SELECT id FROM inventory_snapshots WHERE device_id=d.id
+                AND state IN ('done','partial') ORDER BY created DESC,id DESC LIMIT 1) AS snapshot
+            FROM storage_devices d""") if r['snapshot']]
         for version in versions:
-            row=checks.get(version['version_key'])
-            version['checks']={'passed':row['passed'] if row else 0,'errors':row['errors'] if row else 0,
-                               'probe_errors':row['probe_errors'] if row else 0}
+            version['parts_evidence'] = self.part_evidence(connection,movie_key,version['version_key'],devices)
+            key=version['version_key']
+            version['checks']=checks.get(key,{'passed':0,'errors':0,'probe_errors':0})
+            version['quality_evidence']=[{'source':source,'label':label,'parts':count}
+                for (source,label),count in sorted(quality.get(key,{}).items())]
         return versions
+
+    @staticmethod
+    def part_evidence(c,movie,version,devices):
+        previous = offline = missing = inspected = 0
+        gaps, formats = [], set()
+        for part in c.execute("""SELECT l.part_no,v.path,v.size,v.mtime,v.missing FROM media_links l
+                JOIN videos v ON v.id=l.video_id JOIN browse_projection p ON p.video_id=v.id AND p.visible=1
+                WHERE l.movie_key=? AND l.version_key=? ORDER BY l.part_no""",(movie,version)):
+            number = part['part_no']
+            if number > previous+1:
+                missing += number-previous-1
+                if len(gaps)<5:
+                    gaps.append([previous+1,number-1])
+            previous = max(previous,number)
+            offline += bool(part['missing'])
+            path = Path(part['path'])
+            for root,device,snapshot in devices:
+                if not path.is_relative_to(root):
+                    continue
+                row = c.execute("""SELECT companions,mtime_ns FROM inventory_files WHERE device_id=?
+                    AND relative_path=? AND snapshot=? AND size=?""",
+                    (device,path.relative_to(root).as_posix(),snapshot,part['size'])).fetchone()
+                if not row or abs(row['mtime_ns']/1e9-(part['mtime'] or 0))>0.000001:
+                    continue
+                inspected += 1
+                for resource in json.loads(row['companions'] or '[]'):
+                    suffix = Path(resource.get('name','')).suffix.lower()
+                    if resource.get('available') and not resource.get('shared') and suffix in SUBTITLE_EXTENSIONS:
+                        formats.add(suffix[1:].upper())
+                break
+        return {'gaps':gaps,'gap_count':missing,'offline':offline,'inventory_parts':inspected,
+                'subtitle_formats':sorted(formats)}
 
     def query(self,query):
         ident=self.number(query,'id',0,1)

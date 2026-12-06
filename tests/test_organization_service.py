@@ -36,6 +36,49 @@ class ServiceTests(unittest.TestCase):
 
     def approve(self,draft):return self.service.approve(draft['id'],draft['digest'])
 
+    def test_copy_resume_rescan_and_undo_preserve_subtitle_and_progress(self):
+        import os
+        import tempfile
+        if os.environ.get('VELVET_TEST_SECOND_VOLUME'):
+            temp=tempfile.TemporaryDirectory(dir=os.environ['VELVET_TEST_SECOND_VOLUME'],prefix='velvet-b6-copy-')
+            self.addCleanup(temp.cleanup)
+            self.target=Path(temp.name).resolve()/'library'
+            self.assertNotEqual(self.target.parent.stat().st_dev,self.source.stat().st_dev)
+        self.target.mkdir()
+        subtitle=self.clip.with_suffix('.en.srt')
+        subtitle.write_bytes(b'synthetic captions')
+        for folder in (self.source,self.target):
+            self.app.LIBRARIES.save({'path':str(folder),'automation':'off'})
+        stat=self.clip.stat()
+        with self.app.db() as c:
+            video=c.execute('INSERT INTO videos(path,title,size,mtime,position,favorite) VALUES(?,?,?,?,?,1)',
+                (str(self.clip),'Synthetic',stat.st_size,stat.st_mtime,15)).lastrowid
+        self.inventory.scan(self.device,hashing=True)
+        draft=self.prepare()
+        self.assertEqual(len(draft['payload']['entries']),2)
+        job=self.approve(draft)
+        def stop(phase,*args):
+            if phase=='verified':raise SystemExit('synthetic interruption')
+        self.service.copy.checkpoint=stop
+        with self.assertRaises(SystemExit):
+            self.service.run_once(job)
+        self.service.jobs.recover()
+        self.service.control(job,'resume')
+        self.service.copy.checkpoint=lambda *args:None
+        self.assertEqual(self.service.run_once(job)['state'],'done')
+        dest=self.service.jobs.get(job)['payload']['entries']
+        for entry in dest:
+            self.assertEqual(Path(entry['source']).read_bytes(),Path(entry['destination']).read_bytes())
+        self.app.scan(folder_path=str(self.target))
+        with self.app.db() as c:
+            self.assertEqual([tuple(row) for row in c.execute('SELECT id,position,favorite FROM videos')],[(video,15,1)])
+        reverse=self.service.prepare_inverse(job)
+        undo=self.service.approve_inverse(job,reverse['digest'])
+        self.assertEqual(self.service.run_once(undo)['state'],'done')
+        self.assertEqual(subtitle.read_bytes(),b'synthetic captions')
+        with self.app.db() as c:
+            self.assertEqual(tuple(c.execute('SELECT id,path,position FROM videos').fetchone()),(video,str(self.clip),15))
+
     def test_raw_preview_creates_no_card_and_copy_materializes_one_identity(self):
         draft=self.prepare();asset=draft['payload']['entries'][0]['asset_id']
         with self.app.db() as c:self.assertEqual(c.execute('SELECT COUNT(*) FROM videos').fetchone()[0],0)
@@ -80,7 +123,14 @@ class ServiceTests(unittest.TestCase):
         wrong=self.root/'wrong-directory'
         wrong.mkdir()
         (wrong/self.clip.name).write_bytes((source/self.clip.name).read_bytes())
-        paths={str(self.source):str(source),str(self.target):str(target)}
+        # An unrelated registered folder on the same native volume must never be suggested.
+        self.inventory.register(str(wrong),'Wrong')
+        remap=self.inventory.remap_preview(self.device,str(source))
+        self.inventory.remap(self.device,str(source),remap['previous_identity'],remap['digest'])
+        suggestions=self.service.recovery_options(job)['roots']
+        self.assertEqual([item['path'] for item in suggestions[str(self.source)]],[str(source)])
+        self.assertEqual(suggestions[str(self.target)],[])
+        paths={str(self.source):suggestions[str(self.source)][0]['path'],str(self.target):str(target)}
         with self.assertRaisesRegex(ValueError,'目录身份'):
             self.service.jobs.recovery_map_preview(job,{**paths,str(self.source):str(wrong)})
         preview=self.service.jobs.recovery_map_preview(job,paths)

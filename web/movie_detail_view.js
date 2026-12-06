@@ -42,11 +42,17 @@ window.MovieDetailView=(()=>{
    if(!response.ok)throw Error('无法加载版本对比，请关闭后重新展开。');
    const result=await response.json();
    if(request.signal.aborted||!panel.isConnected||!panel.open||current!==d)return;
-   target.innerHTML=`<div class="versionComparisonTable"><table><thead><tr><th>版本</th><th>分辨率</th><th>代表文件编码</th><th>估算平均码率</th><th>检查结果</th></tr></thead><tbody>${result.versions.map(v=>{
+   target.innerHTML=`<div class="versionComparisonTable"><table><thead><tr><th>版本</th><th>分辨率</th><th>代表文件编码</th><th>估算平均码率</th><th>文件大小</th><th>分段</th><th>外挂字幕</th><th>检查结果</th></tr></thead><tbody>${result.versions.map(v=>{
     const bitrate=v.estimated_bitrate===null?'未知':(v.estimated_bitrate/1000000).toFixed(2)+' Mbps';
+    const origins={manual:'手动标记',automatic:'待复核',automatic_confirmed:'已确认'};
+    const quality=(v.quality_evidence||[]).map(issue=>`<div>${esc(origins[issue.source])} · ${esc(issue.label)}（${Number(issue.parts)} 段）</div>`).join('');
     const checked=v.checks.passed+v.checks.errors+v.checks.probe_errors;
-    return `<tr><th scope="row"><button onclick="openVideo(${v.resume_id},true)">${esc(v.version_label)}</button></th><td>${esc(v.resolution_label)}</td><td>${esc(v.codec||'未知')}</td><td>${bitrate}</td><td>${v.missing?'离线 · ':''}${v.checks.probe_errors?'探测失败 '+v.checks.probe_errors+' 段 · ':''}${v.checks.errors?'解码异常 '+v.checks.errors+' 段 · ':''}${checked?'检查通过 '+v.checks.passed+' / '+v.part_count+' 段':'暂无有效检查'}</td></tr>`;
-   }).join('')}</tbody></table></div><small class="muted">码率按文件大小和时长估算，包含音轨等开销。检查结果按实际检查范围记录。</small>`;
+    const evidence=v.parts_evidence;
+    const gaps=evidence.gaps.map(([a,b])=>a===b?a:a+'–'+b).join('、');
+    const parts=[v.part_count+' 段',evidence.offline?evidence.offline+' 段离线':'',gaps?'缺 '+evidence.gap_count+' 段（'+gaps+'）':''].filter(Boolean).join(' · ');
+    const subs=evidence.subtitle_formats.join('、')||(evidence.inventory_parts?'未发现':'待盘点');
+    return `<tr><th scope="row"><button onclick="openVideo(${v.resume_id},true)">${esc(v.version_label)}</button></th><td>${esc(v.resolution_label)}</td><td>${esc(v.codec||'未知')}</td><td>${bitrate}</td><td>${diskBytes(v.size)}</td><td>${parts}</td><td>${subs} · ${evidence.inventory_parts}/${v.part_count} 段已盘点</td><td>${v.missing?'离线 · ':''}${v.checks.probe_errors?'探测失败 '+v.checks.probe_errors+' 段 · ':''}${v.checks.errors?'解码异常 '+v.checks.errors+' 段 · ':''}${checked?'检查通过 '+v.checks.passed+' / '+v.part_count+' 段':'暂无有效检查'}${quality}</td></tr>`;
+   }).join('')}</tbody></table></div><small class="muted">码率按文件大小和时长估算，包含音轨等开销。分段缺口按已知编号计算。外挂字幕取自最近盘点，内封字幕另计。</small>`;
   }catch(error){if(!request.signal.aborted)target.textContent=error.message||'无法加载版本对比。'}
  }
  function show(data){cancelPending();current=data;render()}

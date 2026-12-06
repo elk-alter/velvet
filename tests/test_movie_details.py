@@ -50,15 +50,37 @@ class MovieDetailTests(unittest.TestCase):
                 "INSERT INTO file_reviews(video_id,size,mtime,status,result) VALUES(?,?,?,'done',?)",
                 [(ids[0],100,0,'passed'),(ids[1],100,0,'decode_error'),
                  (ids[2],99,1,'passed'),(ids[4],100,2,'probe_error')])
+            c.execute('UPDATE file_reviews SET flags=? WHERE video_id=?',('["watermark"]',ids[0]))
         first=self.app.MOVIE_DETAILS.query({'id':ids[0],'exact':'1'})['detail']
         with patch.object(self.app.CORE,'present',side_effect=AssertionError('comparison must not hydrate files')):
             result=self.app.MOVIE_DETAILS.query({'id':ids[0],'exact':'1','compare':'1','revision':first['revision']})
         versions={item['version_key']:item for item in result['versions']}
+        self.assertEqual(versions['cut-0']['quality_evidence'],[{'source':'manual','label':'明显水印','parts':1}])
         self.assertEqual(versions['cut-0']['estimated_bitrate'],80)
         self.assertEqual(versions['cut-0']['codec'],'h265')
         self.assertEqual(versions['cut-0']['checks'],{'passed':1,'errors':1,'probe_errors':0})
         self.assertEqual(versions['cut-1']['checks']['passed'],0)
         self.assertEqual(versions['cut-2']['checks']['probe_errors'],1)
+
+    def test_compares_external_subtitles_gaps_offline_parts_and_stale_inventory(self):
+        self.root=self.root.resolve()
+        ids=self.seed(2,2)
+        first=self.root/'Cut-0'/'Part-1.mp4'
+        first.parent.mkdir()
+        first.write_bytes(b'video')
+        first.with_suffix('.en.srt').write_bytes(b'subtitle')
+        disk=self.app.INVENTORY.register(str(first.parent),'Test')
+        self.app.INVENTORY.scan(disk)
+        with self.app.db() as c:
+            c.execute('UPDATE videos SET size=?,mtime=? WHERE id=?',(first.stat().st_size,first.stat().st_mtime,ids[0]))
+            c.execute('UPDATE media_links SET part_no=5 WHERE video_id=?',(ids[1],))
+            c.execute('UPDATE videos SET missing=1 WHERE id=?',(ids[1],))
+        def evidence():
+            versions=self.app.MOVIE_DETAILS.query({'id':ids[0],'exact':'1','compare':'1'})['versions']
+            return next(v['parts_evidence'] for v in versions if v['version_key']=='cut-0')
+        self.assertEqual(evidence(),{'gaps':[[2,4]],'gap_count':3,'offline':1,'inventory_parts':1,'subtitle_formats':['SRT']})
+        with self.app.db() as c:c.execute('UPDATE videos SET size=size+1 WHERE id=?',(ids[0],))
+        self.assertEqual(evidence()['inventory_parts'],0)
 
     def test_pages_use_same_revision_and_never_expand_selection(self):
         ids=self.seed(3,55);first=self.app.MOVIE_DETAILS.query({'id':ids[0],'exact':'1'})['detail']

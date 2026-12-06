@@ -193,9 +193,11 @@ JOURNAL=TaskJournal(db)
 ARTWORK.observe=lambda vid,ordinal,state:JOURNAL.observe('images',str(vid)+':'+str(ordinal),state)
 REVIEW.observe=lambda vid,state,result='':JOURNAL.observe('review',str(vid)+':',('failed' if state=='done' and result not in ('passed','') else state),{'reason':result or 'executor_state'})
 from velvet.storage_inventory import StorageInventory
-INVENTORY=StorageInventory(db,lambda path:inventory_metadata(path),LIBRARIES.exclusions)
+from velvet.disk_relink import DiskRelink
+INVENTORY=StorageInventory(db,lambda path:inventory_metadata(path),LIBRARIES.exclusions,DiskRelink.remember)
 from velvet.organization_service import OrganizationService
 ORGANIZATION=OrganizationService(db,INVENTORY)
+RELINK=DiskRelink(INVENTORY,ORGANIZATION.locations,LIBRARIES,LEASES)
 from velvet.inventory_query import InventoryQuery,InventoryQueryChanged
 INVENTORY_QUERY=InventoryQuery(INVENTORY)
 from velvet.storage_file_details import StorageFileDetails
@@ -304,6 +306,9 @@ def retag_all():
    tags,reasons=classify(dict(row),configuration);c.execute('UPDATE videos SET auto_tags=?,tag_reasons=? WHERE id=?',(tags,reasons,row['id']))
  return len(rows)
 
+def check_scan_relink():
+ if SCAN_CANCEL.is_set() or SHUTTING_DOWN.is_set():raise InterruptedError('扫描已取消')
+
 def scan(force=False,folder_path=None,automatic=False):
  if RESTORING.is_set() or SHUTTING_DOWN.is_set():return
  policies=[policy for policy in LIBRARIES.policies() if (not folder_path or policy['path']==folder_path) and (not automatic or policy['automation']!='off')]
@@ -316,7 +321,7 @@ def scan(force=False,folder_path=None,automatic=False):
   try:task_key=JOURNAL.start('scan')
   except BaseException:LOCK.release();raise
   SCAN_CANCEL.clear()
-  STATUS.update(running=True,message='扫描目录…',processed=0,added=0,errors=0,finished=False)
+  STATUS.update(running=True,message='扫描目录…',relink_pending=0,processed=0,added=0,errors=0,finished=False)
   try:
    probe=binary('ffprobe');ff=binary('ffmpeg')
    short_prefixes={}
@@ -349,14 +354,26 @@ def scan(force=False,folder_path=None,automatic=False):
        alias=ORGANIZATION.locations.scan_alias(p,stat)
        if alias and alias['status']!='materialized':
         if alias['status']=='changed':STATUS['errors']+=1
+        elif alias['status']=='alias' and not Path(alias['preferred_path']).is_file():
+         RELINK.on_scan(p,stat,cancel=check_scan_relink)
         continue
+       indexed_path=legacy_paths.get(str(canonical(p,short_prefixes)),str(p))
        with db() as c:
-        old=c.execute('SELECT * FROM videos WHERE path=?',(legacy_paths.get(str(canonical(p,short_prefixes)),str(p)),)).fetchone()
+        old=c.execute('SELECT * FROM videos WHERE path=?',(indexed_path,)).fetchone()
         if old:
          vid=old['id']
          c.execute('UPDATE videos SET size=?,mtime=?,missing=0 WHERE id=? AND (size IS NOT ? OR mtime IS NOT ? OR missing IS NOT 0)',(stat.st_size,stat.st_mtime,vid,stat.st_size,stat.st_mtime))
-        else:
-         vid=c.execute('INSERT INTO videos(path,title,size,mtime) VALUES(?,?,?,?)',(str(p),p.stem,stat.st_size,stat.st_mtime)).lastrowid
+       if not old:
+        linked=RELINK.on_scan(p,stat,cancel=check_scan_relink)
+        if linked:
+         STATUS['processed']+=1
+         if linked=='ambiguous':
+          STATUS['relink_pending']+=1
+         continue
+        with db() as c:
+         inserted=c.execute('INSERT INTO videos(path,title,size,mtime) VALUES(?,?,?,?) ON CONFLICT(path) DO NOTHING',(str(p),p.stem,stat.st_size,stat.st_mtime))
+         if not inserted.rowcount:continue
+         vid=inserted.lastrowid
        if not old:STATUS['added']+=1
        unchanged=old and old['mtime']==stat.st_mtime and old['size']==stat.st_size
        sidecar=p.with_suffix('.nfo');stamp=str(sidecar.stat().st_mtime_ns) if sidecar.exists() else ''
@@ -415,7 +432,9 @@ def scan(force=False,folder_path=None,automatic=False):
        c.executemany('UPDATE videos SET missing=1 WHERE id=? AND path=? AND size IS ? AND mtime IS ? AND COALESCE(missing,0)=0',missing)
     if walk_errors:STATUS['errors']+=len(walk_errors)
     LIBRARIES.finish(folder,'部分目录读取失败，未更新缺失标记' if walk_errors else '')
-   STATUS.update(message='扫描完成（部分项目有问题）' if STATUS['errors'] else '扫描完成',finished=True)
+   summary='扫描完成（部分项目有问题）' if STATUS['errors'] else '扫描完成'
+   if STATUS['relink_pending']:summary+=f" · {STATUS['relink_pending']} 个文件待在原影片的物理位置页选择"
+   STATUS.update(message=summary,finished=True)
   finally:
    try:JOURNAL.observe('scan',task_key,'cancelled' if SCAN_CANCEL.is_set() else 'failed' if sys.exc_info()[0] else 'partial' if STATUS['errors'] else 'done',{'processed':STATUS['processed'],'failed':STATUS['errors']})
    finally:STATUS['running']=False;LOCK.release()
@@ -1309,12 +1328,14 @@ class Handler(BaseHTTPRequestHandler):
     if path=='/api/organization/preview':return self.send(ORGANIZATION.preview(value('id'),value('offset',0),value('limit',50)))
     if path=='/api/organization/draft':return self.send(ORGANIZATION.draft(value('id'),value('offset',0),value('limit',50),value('retained_offset',0)))
     if path=='/api/organization/jobs':return self.send(ORGANIZATION.listing(value('offset',0),value('limit',25),value('scope','all')))
+    if path=='/api/organization/recovery-options':return self.send(ORGANIZATION.recovery_options(value('id')))
     if path=='/api/organization/job':return self.send(ORGANIZATION.detail(value('id'),value('offset',0),value('limit',50)))
     if path=='/api/organization/locations':
      video_id=int(value('id'));ORGANIZATION.locations.migrate([video_id])
      return self.send({'items':ORGANIZATION.locations.locations(video_id)})
-   if path in ('/api/storage/file','/api/storage/indexed-file','/api/storage/video','/api/storage/locate'):
+   if path in ('/api/storage/relink','/api/storage/file','/api/storage/indexed-file','/api/storage/video','/api/storage/locate'):
     query=parse_qs(urlparse(self.path).query);value=lambda key,default='':query.get(key,[default])[0]
+    if path=='/api/storage/relink':return self.send(RELINK.options(int(value('id'))))
     if path=='/api/storage/file':return self.send(STORAGE_FILES.file(value('snapshot'),value('ordinal'),value('resource_offset',0)))
     if path=='/api/storage/indexed-file':return self.send(STORAGE_FILES.indexed_file(value('id'),value('location'),value('resource_offset',0)))
     if path=='/api/storage/video':return self.send(STORAGE_FILES.locations(value('id'),value('offset',0),value('limit',20)))
@@ -1575,6 +1596,8 @@ class Handler(BaseHTTPRequestHandler):
    elif path=='/api/storage/register-preview':
     directory=local_directory(a.get('path',''),[MEDIA_ROOT] if NAS else directory_roots(False))
     return self.send(INVENTORY.registration_preview(str(directory)))
+   elif path=='/api/storage/relink':
+    return self.send({'state':RELINK.apply(int(a['id']),a['snapshot'],a['relative'])})
    elif path=='/api/storage/register':return self.send({'ok':True,'id':INVENTORY.register(a.get('path'),a.get('alias'),a.get('new_location',False))})
    elif path=='/api/storage/annotate':
     INVENTORY.annotate(a.get('id'),a.get('relative'),a.get('annotation'));return self.send({'ok':True})

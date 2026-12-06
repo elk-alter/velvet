@@ -90,7 +90,7 @@ class MediaLocations:
             raw=row['video_id'] is None
         if changed:return {'status':'changed','video_id':row['video_id']}
         if raw:return {'status':'materialized','video_id':self.materialize(row['asset_id'])}
-        return {'status':'alias','video_id':row['video_id']}
+        return {'status':'alias','video_id':row['video_id'],'preferred_path':row['preferred_path']}
 
     def asset(self,video_id):
         with self.db() as c:row=c.execute('SELECT * FROM media_assets WHERE video_id=?',(int(video_id),)).fetchone()

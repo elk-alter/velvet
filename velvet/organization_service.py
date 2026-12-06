@@ -8,7 +8,7 @@ from pathlib import Path
 from .media_locations import MediaLocations
 from .media_companions import destination as companion_destination
 from .companion_bindings import CompanionBindings
-from .organization_jobs import OrganizationJobs,identify,no_links
+from .organization_jobs import OrganizationJobs,identify,no_links,root_proof
 from .organization_executor import CopyExecutor
 from .organization_moves import MoveExecutor
 from .organization_cleanup import CopyCleanup
@@ -331,6 +331,39 @@ class OrganizationService:
             total=c.execute('SELECT COUNT(*) FROM organization_jobs'+where).fetchone()[0]
             rows=[dict(r) for r in c.execute("WITH page AS (SELECT id,state,created,updated FROM organization_jobs"+where+" ORDER BY created DESC,id DESC LIMIT ? OFFSET ?) SELECT p.*,COUNT(s.ordinal) AS total,COALESCE(SUM(s.state='done'),0) AS processed,COALESCE(SUM(json_type(s.details,'$.skip')='object'),0) AS skipped FROM page p LEFT JOIN organization_steps s ON s.job_id=p.id GROUP BY p.id ORDER BY p.created DESC,p.id DESC",(limit,offset))]
         return {'items':rows,'total':total,'offset':offset,'limit':limit,'scope':scope}
+
+    def recovery_options(self,job_id):
+        with self.db() as c:
+            job=self.jobs.get(job_id,c)
+            devices=[dict(row) for row in c.execute("""SELECT d.alias,d.root,p.identity,p.file_id
+                FROM storage_devices d JOIN storage_root_proofs p ON d.id=p.device_id
+                WHERE d.identity=p.identity AND d.stable=1 ORDER BY d.alias,d.root""")]
+        def proof(path):
+            try:
+                return root_proof(path)
+            except (OSError,ValueError):
+                return None
+        roots={}
+        for original,expected in job['payload'].get('root_proofs',{}).items():
+            old=Path(original)
+            roots[original]=[]
+            if proof(old)==expected:
+                continue
+            for device in devices:
+                if device['identity']!=expected['volume']:
+                    continue
+                base=Path(device['root'])
+                if proof(base)!={'volume':device['identity'],'directory':device['file_id']}:
+                    continue
+                # A job root can be a subdirectory of a previously registered disk root.
+                suffixes=[Path(),*(old.relative_to(parent) for parent in old.parents)]
+                for suffix in suffixes:
+                    candidate=base/suffix
+                    if candidate!=old and proof(candidate)==expected:
+                        if not any(x['path']==str(candidate) for x in roots[original]):
+                            roots[original].append({'path':str(candidate),'alias':device['alias']})
+                        break
+        return {'roots':roots}
 
     def detail(self,job_id,offset=0,limit=50):
         job=self.jobs.get(job_id);offset=max(0,int(offset));limit=min(100,max(1,int(limit)))

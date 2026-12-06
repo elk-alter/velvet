@@ -339,8 +339,32 @@ function diskTaskRecoveryForm(data){
  return `<details id="diskTaskRecovery"><summary>重连整理目录</summary>
  <p class="muted">${completed?'填写目标目录的新绝对路径。确认后更新片库位置和撤销路径。':'填写原目录的新绝对路径。未变化的目录可留空。确认只保存授权，之后可在本任务点击继续。'}</p>
  ${saved}
+ <button type="button" onclick="diskFindRecoveryRoots(this)">查找已登记位置</button><div id="diskRootHints" aria-live="polite"></div>
  <div class="diskForm">${recovery.roots.map((root,index)=>`<div><label>原目录 <span class="path">${esc(root)}</span><input id="diskTaskRecoveryPath${index}" data-root="${esc(root)}" value="${esc(recovery.mapping[root]||'')}" placeholder="输入新目录" oninput="diskInvalidateTaskRecovery()"></label><button type="button" onclick="diskPickRoot('diskTaskRecoveryPath${index}')">选择新目录</button></div>`).join('')}</div>
  <button type="button" onclick="diskPreviewTaskRecovery(this)">核对重连范围</button><div id="diskTaskRecoveryResult" aria-live="polite"></div></details>`;
+}
+async function diskFindRecoveryRoots(button){
+ const job=diskJob,epoch=managerRouteEpoch,out=$('diskRootHints');
+ button.disabled=true;
+ out.textContent='正在核对卷和目录身份…';
+ try{
+  const result=await managerGet('/api/organization/recovery-options?id='+encodeURIComponent(job.id));
+  if(epoch!==managerRouteEpoch)return;
+  out.replaceChildren();
+  let count=0;
+  job.recovery.roots.forEach((root,i)=>{
+   for(const item of result.roots[root]||[]){
+    const choice=document.createElement('button');
+    choice.type='button';
+    choice.textContent=root+' → '+item.alias+' · '+item.path;
+    choice.onclick=()=>{$('diskTaskRecoveryPath'+i).value=item.path;diskInvalidateTaskRecovery()};
+    out.append(choice);
+    count++;
+   }
+  });
+  if(!count)out.textContent='未发现需要替换且身份一致的已登记目录。可在硬盘管理重连原盘，或手动选择新目录。';
+ }catch(error){if(epoch===managerRouteEpoch)out.textContent=error.message}
+ finally{button.disabled=false}
 }
 function diskInvalidateTaskRecovery(){
  diskTaskRecoveryPreview=null;

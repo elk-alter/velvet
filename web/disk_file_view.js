@@ -22,8 +22,47 @@ window.DiskFileView=(()=>{
   renderManagerShell('物理文件详情',controls+`<section class="diskFileHero"><small class="diskEyebrow">${esc(data.device.alias)} · 物理文件</small><h3>${text(annotation.title||meta.title||data.relative_path)}</h3><p class="path">${esc(data.relative_path)}</p><div class="diskFileStatus" role="status"><strong>${esc(state[0])}</strong><p>${esc(state[1])}</p></div></section><div class="diskDetailColumns"><section class="settingsSection"><h3>文件与盘点</h3>${facts([['位置',text(data.device.alias)],['相对路径',text(data.relative_path)],['完整路径',`<span class="path">${esc(data.path)}</span>`],['记录大小',diskBytes(data.size)],['修改时间',date(data.mtime_ns/1e9)],['记录依据',data.source_type==='index'?'已有片库索引，未进行盘点':'固定盘点快照'],['盘点时间',date(data.snapshot_created)],['当前大小',data.current?diskBytes(data.current.size):'当前不可读'],['画面 / 编码',text([meta.width&&meta.height?meta.width+' × '+meta.height:'画质待解析',meta.codec].filter(Boolean).join(' · '))]])}</section><section class="settingsSection"><h3>所属作品与关系</h3>${relationship}<h4>目录合集 / 分集建议</h4><p>${text(annotation.collection||meta.relationship?.collection||'暂无目录合集建议')}${(annotation.number||meta.relationship?.number)?' · 第 '+Number(annotation.number||meta.relationship.number)+' 项':''}</p><p class="muted">${meta.relationship?.manual_required?'归属仍需人工确认':'只读整理建议，不等同已入库关系'}</p></section></div><section class="settingsSection"><h3>名称与识别依据</h3>${facts([['资料来源',text(sourceNames[meta.source]||meta.source)],['文件名候选',text(candidates.filename)],['目录名称候选',text(candidates.directory)],['已有编号',text(meta.code)],['整理名称建议',text(annotation.title||'未手工修正')],['锁定字段',text(Array.isArray(meta.locked_fields)?meta.locked_fields.join('、'):meta.locked_fields||'无')]])}<p class="muted">名称建议、片库字段锁和作品关系分别保存；自动建议不会覆盖人工锁。</p></section><section class="settingsSection"><h3>伴随资源</h3><p class="muted">以下为快照或已有绑定记录；共享资源不会自动跟随整理。</p>${pager}<div class="diskFileList">${resourceRows||'<p>此快照未记录伴随资源。</p>'}</div></section><details class="settingsSection"><summary>校验与稳定标识</summary>${facts([['历史SHA-256',`<span class="path">${text(data.historical_sha256||'未计算')}</span>`],['历史校验时间',date(meta.hash_verified_at)],['完整内容现场校验','未进行'],['资产标识',text(binding?.asset_id)],['作品 / 版本标识',`<span class="path">${text(binding?.movie_key)} / ${text(binding?.version_key)}</span>`]])}</details>`);
  }
  function resources(button){return goManage('storage-file',{...managerNavigationState.params,resource_offset:Number(button.dataset.offset)})}
- async function locations(params){const data=await managerGet('/api/storage/video?'+new URLSearchParams({id:params.source,offset:params.offset||0}));renderManagerShell('视频的物理位置',`<div class="row"><button onclick="DiskFileView.backToMovie(${Number(data.video.id)})">返回视频详情</button></div>`+diskIntro('作品文件与副本',data.video.title,'这里列出这一个分段或版本文件的物理位置。其它版本、分段及目录合集仍由片库关系管理。')+`<div class="diskFileList">${data.items.map(item=>`<article class="diskFile"><div><strong>${item.preferred?'默认播放位置':'其它位置'}</strong><p class="path">${esc(item.path)}</p><small>${item.inventory?esc(item.inventory.alias)+' · '+(item.inventory.online?'设备在线':'离线快照'):'尚未盘点 · 可查看已有索引与当前属性'}</small></div><button data-location="${esc(item.id)}" data-video="${data.video.id}" onclick="DiskFileView.locate(this)">查看文件</button></article>`).join('')}</div>`+diskPagination('storage-video',params.source,data)+`<p class="muted">历史绑定或已验证时间不代表此刻仍可播放；文件详情会核对当前设备和属性。</p><button onclick="goManage('storage')">管理盘点位置</button>`)}
+ async function locations(params){const data=await managerGet('/api/storage/video?'+new URLSearchParams({id:params.source,offset:params.offset||0}));renderManagerShell('视频的物理位置',`<div class="row"><button onclick="DiskFileView.backToMovie(${Number(data.video.id)})">返回视频详情</button></div>`+diskIntro('作品文件与副本',data.video.title,'这里列出这一个分段或版本文件的物理位置。其它版本、分段及目录合集仍由片库关系管理。')+`<div class="diskFileList">${data.items.map(item=>`<article class="diskFile"><div><strong>${item.preferred?'默认播放位置':'其它位置'}</strong><p class="path">${esc(item.path)}</p><small>${item.inventory?esc(item.inventory.alias)+' · '+(item.inventory.online?'设备在线':'离线快照'):'尚未盘点 · 可查看已有索引与当前属性'}</small></div><button data-location="${esc(item.id)}" data-video="${data.video.id}" onclick="DiskFileView.locate(this)">查看文件</button></article>`).join('')}</div>`+diskPagination('storage-video',params.source,data)+`<p class="muted">历史绑定或已验证时间不代表此刻仍可播放；文件详情会核对当前设备和属性。</p><button onclick="DiskFileView.findCopies(this,${Number(data.video.id)})">查找相同文件</button> <button onclick="goManage('storage')">管理盘点位置</button><div id="diskRelinkResults" aria-live="polite"></div>`)}
+ async function findCopies(button,id){
+  const out=$('diskRelinkResults'),epoch=managerRouteEpoch;
+  button.disabled=true;
+  out.textContent='正在核对盘点记录与设备…';
+  try{
+   const data=await managerGet('/api/storage/relink?id='+id);
+   if(epoch!==managerRouteEpoch)return;
+   out.replaceChildren();
+   if(!data.items.length){
+    out.textContent=data.verified_source?'未找到在线且可关联的相同文件。请确认新目录已加入媒体库，并完成带完整哈希的盘点。':'原条目缺少完整哈希。请在原盘在线时对原目录执行完整哈希盘点。';
+   }
+   for(const item of data.items){
+    const row=document.createElement('article');
+    row.className='diskFile';
+    row.innerHTML=`<div><strong>${esc(item.alias)}</strong><p class="path">${esc(item.relative)}</p></div><button></button>`;
+    const action=row.querySelector('button');
+    action.textContent=data.primary_online?(item.linked?'已关联':'关联副本'):'恢复到此位置';
+    action.disabled=data.primary_online&&item.linked;
+    action.onclick=async()=>{
+     const controls=[...out.querySelectorAll('button')].filter(control=>!control.disabled);
+     const label=action.textContent;
+     controls.forEach(control=>control.disabled=true);
+     button.disabled=true;
+     action.textContent='正在核验完整哈希…';
+     try{
+      const result=await api('/api/storage/relink',{id,snapshot:item.snapshot,relative:item.relative});
+      if(epoch!==managerRouteEpoch)return;
+      toast(result.state==='restored'?'已恢复播放位置':'已关联副本');
+      await goManage('storage-video',{source:id});
+     }catch(error){if(epoch===managerRouteEpoch){
+      toast(error.message);action.textContent=label;button.disabled=false;
+      controls.forEach(control=>control.disabled=false);
+     }}
+    };
+    out.append(row);
+   }
+  }catch(error){if(epoch===managerRouteEpoch)out.textContent=error.message}
+  finally{button.disabled=false}
+ }
  async function locate(button){const epoch=managerRouteEpoch;try{const response=await managerFetch('/api/storage/locate?'+new URLSearchParams({id:button.dataset.video,location:button.dataset.location})),result=await response.json();if(!response.ok)throw Error(result.error||'无法定位此文件');if(epoch!==managerRouteEpoch)return;managerNavigationState.diskFileReturn=null;return goManage('storage-file',result.indexed?{video:result.video_id,location:result.location}:{source:result.criteria.device,search:result.criteria.search,snapshot:result.snapshot,file:result.ordinal,video:button.dataset.video})}catch(error){if(error.name!=='AbortError')toast(error.message)}}
  async function backToMovie(id){await exitManager();return openVideo(id,true)}
- return {open,fromVideo,back,file,locations,resources,locate,backToMovie};
+ return {open,fromVideo,back,file,locations,resources,findCopies,locate,backToMovie};
 })();

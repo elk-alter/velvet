@@ -92,7 +92,8 @@ def safe_component(value):
 
 
 class StorageInventory:
-    def __init__(self, db, metadata, excluded):
+    def __init__(self, db, metadata, excluded, fingerprint_observer=None):
+        self.fingerprint_observer = fingerprint_observer
         self.db, self.metadata, self.excluded = db, metadata, excluded
         self.ensure()
 
@@ -360,12 +361,14 @@ class StorageInventory:
                         metadata['hash_verified_at']=time.time() if hashing and digest else (json.loads(old['metadata']).get('hash_verified_at') if unchanged and old else None)
                         after = path.stat()
                         check_device()
-                        if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+                        if (before.st_dev,before.st_ino,before.st_size,before.st_mtime_ns) != (after.st_dev,after.st_ino,after.st_size,after.st_mtime_ns):
                             failed += 1
                             with self.db() as c:c.execute('INSERT INTO inventory_errors VALUES(?,?,?)',(snapshot,relative,'SourceChanged'))
                             continue
                         companions = resources.get(name,[])
                         with self.db() as c:
+                            if hashing and digest and self.fingerprint_observer:
+                                self.fingerprint_observer(c,path,before,digest)
                             c.execute('INSERT OR REPLACE INTO inventory_files VALUES(?,?,?,?,?,?,?,?)', (device_id, relative, before.st_size, before.st_mtime_ns, digest, json.dumps(metadata), json.dumps(companions), snapshot))
                             c.execute('UPDATE inventory_snapshots SET processed=?,failed=?,processed_bytes=? WHERE id=?', (processed+1, failed, processed_bytes+before.st_size, snapshot))
                         processed += 1;processed_bytes+=before.st_size

@@ -3,7 +3,8 @@ import hashlib
 import re
 from pathlib import Path
 
-RESOURCE_EXTENSIONS={'.srt','.ass','.ssa','.vtt','.sub','.idx','.sup','.nfo','.jpg','.jpeg','.png','.webp'}
+SUBTITLE_EXTENSIONS={'.srt','.ass','.ssa','.vtt','.sub','.idx','.sup'}
+RESOURCE_EXTENSIONS=SUBTITLE_EXTENSIONS|{'.nfo','.jpg','.jpeg','.png','.webp'}
 GENERIC={'movie.nfo','poster.jpg','folder.jpg','fanart.jpg','thumb.jpg','cover.jpg'}
 
 
