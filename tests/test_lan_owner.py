@@ -155,9 +155,10 @@ class LanOwnerTests(unittest.TestCase):
             for route in (f'/media/{ident}', f'/thumb/{ident}.jpg', f'/api/video-artwork/{ident}',
                           f'/api/viewer/detail/{ident}', f'/api/playback-info?id={ident}', f'/api/playback-subtitle?id={ident}&track=srt'):
                 self.assertEqual(self.request(route, headers={**cookie, 'Range': 'bytes=0-1'})[0], 404, route)
-        for route in ('/api/context', '/api/actors', '/api/library/query', '/api/backups', '/workflow.js'):
+        for route in ('/api/context', '/api/actors', '/api/library/query', '/api/backups', '/api/discovery', '/api/discovery/settings', '/workflow.js'):
             self.assertEqual(self.request(route, headers=cookie)[0], 404, route)
         self.assertEqual(self.request('/api/actor-portrait', '{}', headers={**cookie, 'X-Velvet-Token': self.app.TOKEN})[0], 403)
+        self.assertEqual(self.request('/api/discovery/follow', '{}', headers={**cookie, 'X-Velvet-Token': self.app.TOKEN})[0], 403)
         self.assertEqual(self.request('/api/backup', '{}', headers={**cookie, 'X-Velvet-Token': self.app.TOKEN})[0], 403)
         owner = self.sign_in()
         self.assertEqual(self.request(f'/media/{private}', headers=owner)[2], b'secret')

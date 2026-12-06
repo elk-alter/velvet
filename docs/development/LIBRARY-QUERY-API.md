@@ -1,5 +1,19 @@
 # 片库查询：alpha.6开发后端
 
+## Beta.7 关注与新作
+
+本机与局域网所有者可访问，写请求沿用 `X-Velvet-Token`。
+
+| 接口 | 约定 |
+|---|---|
+| GET `/api/discovery/settings` | 关注项、启用的来源、指定与匹配的主页、每来源最近尝试与成功时间（Unix 秒）、错误、调度与运行状态。 |
+| GET `/api/discovery?state=pending&follow=1&offset=0` | `all/pending/owned/ignored`，关注 ID 为 0 时查询全部。每页 40 项，返回状态计数、实际偏移、馆藏视频 ID、命中来源和关注项。 |
+| POST `/api/discovery/follow`、`unfollow` | 分别传 `{kind,name}`、`{id}`。kind 为 actor 或 series，同一类型与规范化名称的重复关注幂等。 |
+| POST `/api/discovery/link`、`refresh` | 传 `{id,site,url}` 指定对应来源主页，空串恢复自动匹配。刷新可传 `{id}` 或 `{}`，返回 started。运行中的任务合并触发。 |
+| POST `/api/discovery/ignore`、`schedule` | 分别传 `{key,enabled}`、`{enabled}`。key 取自发现结果，enabled 为布尔值。 |
+
+发现资料位于主 SQLite 库，随现有备份恢复。作品身份沿用来源适配器的编号归一化。展示时按可见馆藏、手动忽略、待关注的顺序判定。刷新单工执行，抓取期间释放数据库连接。取消关注或改绑主页后，旧任务的结果按关注 ID 和修订号丢弃。
+
 ## Beta.5 演员接口
 
 演员目录按片库可见分段、作品标识和人工身份关系统计。演员筛选的影片卡片返回 `actor_credits`，每项包含本地署名 `name` 和 `source`，涵盖当前展示版本的可见分段。手动字段、NFO 和刮削资料保留各自的来源标识。有来源提供演员字段出处时优先使用该值。来源返回的艺名只参与搜索，身份关系由既有合并和拆分操作维护。

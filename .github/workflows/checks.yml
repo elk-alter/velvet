@@ -71,6 +71,8 @@ jobs:
         env:
           VELVET_BROWSER_CHANNEL: msedge
         run: |
+          python scripts/check_discovery.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/check_actor_profile.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/check_card_preview.py

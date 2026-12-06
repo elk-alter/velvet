@@ -1,5 +1,11 @@
 # 测试与验证规范
 
+## Beta.7 关注与发现
+
+`python -m unittest tests.test_discovery -v` 验证两种来源的 HTML、署名和编号核对、同名冲突、跨来源合并、馆藏变化、忽略、定时更新、并发取消、分页及备份恢复。另用局域网观看者用例验证发现接口的访问范围。
+
+`python scripts/check_discovery.py` 在临时片库启动本地服务，用合成来源 HTML 完成实际 HTTP 请求处理和页面交互，覆盖 1280px 与 390px 的 Edge。真实站点连通性和 iPhone Safari 单独记录。
+
 ## Beta.5 演员流程
 
 运行 `python scripts/check_actor_profile.py`，使用系统 Edge 和 Playwright。脚本在临时片库和空闲回环端口验证 1280px 与 390px 下的搜索、逐片署名、裁剪像素、刷新及恢复自动头像。服务端的身份、偏好与完整备份回归见 `tests/test_library_governance.py`、`tests/test_people_catalog.py` 和 `tests/test_full_backup.py`。

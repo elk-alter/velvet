@@ -33,6 +33,7 @@ UI_ASSETS={
  '/server_browse.js':('server_browse.js','text/javascript'),
  '/metadata_repair.js':('metadata_repair.js','text/javascript'),
  '/film_detail.js':('film_detail.js','text/javascript'),
+ '/discovery.js':('discovery.js','text/javascript'),
  '/movie_detail_view.js':('movie_detail_view.js','text/javascript'),
  '/browse.css':('browse.css','text/css'),
  '/file_review.js':('file_review.js','text/javascript'),
@@ -296,7 +297,9 @@ GOVERNANCE=CatalogGovernance(db,legacy_tag_configuration,LIBRARIES.filter_rows,c
 BROWSE=LibraryQuery(db,CORE,LIBRARIES,DIRECTORY_POLICY,library_config,project=projection_presentation,write_guard=DB_MUTEX)
 VIEWER=ViewerCatalog(db,LIBRARIES,BROWSE)
 from velvet.movie_details import MovieDetails
+from velvet.discovery import Discovery
 MOVIE_DETAILS=MovieDetails(BROWSE,REVIEW)
+DISCOVERY=Discovery(db,BROWSE,config,halted=lambda:RESTORING.is_set() or SHUTTING_DOWN.is_set())
 
 def retag_all():
  with db() as c:
@@ -897,6 +900,8 @@ def amane_watcher():
   if time.time()-last>=60 and not AMANE_LOCK.locked():
    threading.Thread(target=background_sync,daemon=True).start();last=time.time()
   if time.time()-auto_last>=60:
+   try:DISCOVERY.tick()
+   except sqlite3.OperationalError:pass
    try:auto_scrape_tick()
    except Exception as e:AUTO_STATUS['message']='自动刮削等待连接：'+str(e)[:150]
    try:
@@ -1263,6 +1268,8 @@ class Handler(BaseHTTPRequestHandler):
    if path.startswith('/api/field-diff/'):
     row=self.video(path.rsplit('/',1)[-1]);snapshot=json.loads(row.get('amane_snapshot') or '{}');values={'title':snapshot.get('title'),'actors':', '.join(snapshot.get('actors') or []),'studio':snapshot.get('studio'),'date':snapshot.get('release'),'plot':snapshot.get('plot'),'code':snapshot.get('number')}
     return self.send({'fields':[{'field':k,'current':row.get(k),'incoming':v,'locked':k in json.loads(row['locked_fields'] or '[]'),'source':(snapshot.get('field_sources') or {}).get(k,'Amane')} for k,v in values.items()]})
+   if path=='/api/discovery/settings':return self.send(DISCOVERY.settings())
+   if path=='/api/discovery':return self.send(DISCOVERY.page({k:v[0] for k,v in parse_qs(urlparse(self.path).query).items()}))
    if path=='/api/actors':
     with db() as c:aliases=actor_state(c)['aliases']
     return self.send({'actors':actor_library(),'aliases':aliases})
@@ -1492,6 +1499,16 @@ class Handler(BaseHTTPRequestHandler):
    a=json.loads(self.rfile.read(length) or '{}');path=urlparse(self.path).path
    if path!='/api/organization/selection-review':DB_REVISION+=1
    if RESTORING.is_set():raise ValueError('恢复中，请稍后操作')
+   if path.startswith('/api/discovery/'):
+    action=path.rsplit('/',1)[-1]
+    if action=='follow':return self.send(DISCOVERY.follow(a.get('kind'),a.get('name')))
+    if action=='unfollow':DISCOVERY.unfollow(int(a['id']))
+    elif action=='link':DISCOVERY.set_link(int(a['id']),a.get('site'),a.get('url'))
+    elif action=='ignore':DISCOVERY.ignore(a.get('key'),a.get('enabled'))
+    elif action=='schedule':DISCOVERY.schedule(a.get('enabled'))
+    elif action=='refresh':return self.send({'started':DISCOVERY.refresh(int(a.get('id',0)))})
+    else:return self.send({},status=404)
+    return self.send({'ok':True})
    if path=='/api/runtime/resume':
     SHUTTING_DOWN.clear()
     if not NAS:ORGANIZATION.start()
@@ -1798,7 +1815,7 @@ class Handler(BaseHTTPRequestHandler):
     if PEOPLE.state['running']:raise ValueError('请等待演员资料与头像同步完成后再恢复备份')
     if any(engine.worker_lock.locked() for engine in BUILTIN_ENGINES.values()):raise ValueError('请等待内置刮削任务停止后再恢复备份')
     if not preview and a.get('confirm')!=a.get('name'):raise ValueError('请明确确认恢复的备份名称')
-    locks=[LOCK,AMANE_LOCK,DUP_LOCK,SUBMIT_LOCK,POLL_LOCK,ARTWORK.lock,REVIEW.lock];acquired=[]
+    locks=[LOCK,AMANE_LOCK,DUP_LOCK,SUBMIT_LOCK,POLL_LOCK,ARTWORK.lock,REVIEW.lock,DISCOVERY.lock];acquired=[]
     organization_was_running=bool(ORGANIZATION.thread and ORGANIZATION.thread.is_alive())
     with POST_LEASE:
      if ACTIVE_POSTS>1:raise ValueError('其它修改请求运行中，请稍后恢复')
@@ -1818,7 +1835,7 @@ class Handler(BaseHTTPRequestHandler):
        result={key:report[key] for key in ('id','digest','ready','backup')}
        result.update(problems=report['problems'][:50],problem_count=len(report['problems']),verified_count=len(report['files']),retained_count=len(report['retained_files']),retained_files=[{'path':item['path']} for item in report['retained_files'][:50]])
       else:
-       rollback=CORE.restore(a['name'],a.get('reconciliation'));ensure_manual_card_flags();ensure_scrape_job_indexes();REVIEW.ensure(recover=True);ARTWORK.ensure(recover=True);DIRECTORY_POLICY.ensure();JOURNAL.ensure();JOURNAL.recover();INVENTORY.ensure();LEASES.ensure();LEASES.recover();ORGANIZATION.__init__(db,INVENTORY);INVENTORY_QUERY.__init__(INVENTORY);BROWSE.__init__(db,CORE,LIBRARIES,DIRECTORY_POLICY,library_config,project=projection_presentation,write_guard=DB_MUTEX);MOVIE_DETAILS.__init__(BROWSE,REVIEW);ORGANIZATION.locations.migrate();ORGANIZATION.jobs.recover()
+       rollback=CORE.restore(a['name'],a.get('reconciliation'));ensure_manual_card_flags();ensure_scrape_job_indexes();REVIEW.ensure(recover=True);ARTWORK.ensure(recover=True);DIRECTORY_POLICY.ensure();JOURNAL.ensure();JOURNAL.recover();INVENTORY.ensure();LEASES.ensure();LEASES.recover();ORGANIZATION.__init__(db,INVENTORY);INVENTORY_QUERY.__init__(INVENTORY);BROWSE.__init__(db,CORE,LIBRARIES,DIRECTORY_POLICY,library_config,project=projection_presentation,write_guard=DB_MUTEX);MOVIE_DETAILS.__init__(BROWSE,REVIEW);DISCOVERY.ensure();ORGANIZATION.locations.migrate();ORGANIZATION.jobs.recover()
        with db() as c:
         if 'engine' not in {r[1] for r in c.execute('PRAGMA table_info(scrape_jobs)')}:c.execute("ALTER TABLE scrape_jobs ADD COLUMN engine TEXT DEFAULT ''")
     finally:
@@ -2111,7 +2128,7 @@ def stopping_blockers(own_posts=0):
  if ORGANIZATION.thread and ORGANIZATION.thread.is_alive():blockers.append('organization')
  if RESTORING.is_set():blockers.append('restore')
  for kind,lock in (('artwork',ARTWORK.lock),('scan',LOCK),('scrape',AMANE_LOCK),
-                   ('duplicates',DUP_LOCK),('submit',SUBMIT_LOCK),('quality',REVIEW.lock)):
+                   ('duplicates',DUP_LOCK),('submit',SUBMIT_LOCK),('quality',REVIEW.lock),('discovery',DISCOVERY.lock)):
   if lock.locked():blockers.append(kind)
  if PEOPLE.state.get('running'):blockers.append('people')
  if any(engine.worker_lock.locked() for engine in BUILTIN_ENGINES.values()):blockers.append('metadata')

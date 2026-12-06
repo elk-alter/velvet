@@ -3,17 +3,18 @@ let managerRouteEpoch=0,managerController=null,managerDirty=false,managerRenderi
 const managerNavigationState={route:null,params:{},browseReturn:null};window.managerNavigationState=managerNavigationState;
 const managerRenderers={libraries:showMediaLibraries,tasks:showTaskCenter,sources:showScrapingOptions,priorities:showNativeOptions,sites:showSiteSettings,network:showNetwork,connection:showScrapeConnection,files:showLibraryFiles,edit:editMediaLibrary};
 const managerRouteInfo={
+ discovery:{group:'discovery',title:'关注与新作'},
  libraries:{group:'libraries',title:'媒体库'},'library-files':{group:'libraries',title:'媒体库文件',parent:'libraries'},'library-edit':{group:'libraries',title:'配置媒体库',parent:'libraries'},'library-new':{group:'libraries',title:'添加媒体库',parent:'libraries'},duplicates:{group:'libraries',title:'重复检查'},review:{group:'libraries',title:'待处理与文件质量'},storage:{group:'storage',title:'硬盘管理'},'storage-reconnect':{group:'storage',title:'重连盘点位置'},'storage-files':{group:'storage',title:'硬盘文件'},'storage-file':{group:'storage',title:'物理文件详情'},'storage-video':{group:'storage',title:'视频的物理位置'},'organization-plan':{group:'storage',title:'制定整理计划'},'organization-review':{group:'storage',title:'审阅整理预览'},'organization-draft':{group:'storage',title:'确认执行计划'},'organization-tasks':{group:'storage',title:'整理任务'},'organization-task':{group:'storage',title:'整理任务'},'organization-cleanup':{group:'storage',title:'复制暂存清理'},'organization-skip':{group:'storage',title:'跳过文件组'},
  tasks:{group:'scrape',title:'刮削任务'},ledger:{group:'settings',title:'全部后台任务'},sources:{group:'scrape',title:'来源目录'},priorities:{group:'scrape',title:'来源顺序与字段择优',parent:'sources'},sites:{group:'scrape',title:'站点凭据'},connection:{group:'scrape',title:'执行与网络'},network:{group:'scrape',title:'网络检测'},
  people:{group:'settings',title:'演员身份'},general:{group:'settings',title:'常规设置'},rules:{group:'settings',title:'分类规则'},backups:{group:'settings',title:'备份与恢复'},lan:{group:'settings',title:'局域网访问'}
 };
-const managerGroupNames={storage:'硬盘管理',libraries:'媒体库',scrape:'刮削中心',settings:'设置'};
+const managerGroupNames={discovery:'发现',storage:'硬盘管理',libraries:'媒体库',scrape:'刮削中心',settings:'设置'};
 const managerParents={'library-files':'libraries','library-edit':'libraries','library-new':'libraries',
  'storage-reconnect':'storage','storage-files':'storage','storage-file':'storage-files',
  'storage-video':'storage-files','organization-plan':'storage-files','organization-review':'organization-plan',
  'organization-draft':'organization-review','organization-tasks':'storage','organization-task':'organization-tasks',
  'organization-cleanup':'organization-task','organization-skip':'organization-task',priorities:'sources'};
-const managerTabs={storage:[['storage','设备与目录'],['storage-files','文件快照'],['organization-tasks','整理任务']],libraries:[['libraries','媒体库'],['duplicates','重复检查'],['review','待处理与质量']],scrape:[['tasks','刮削任务'],['sources','来源与择优'],['sites','站点凭据'],['connection','执行与网络'],['network','网络检测']],settings:[['general','常规'],['rules','分类规则'],['people','演员身份'],['backups','备份恢复'],['ledger','全部后台任务'],['lan','局域网访问']]};
+const managerTabs={discovery:[['discovery','新作发现']],storage:[['storage','设备与目录'],['storage-files','文件快照'],['organization-tasks','整理任务']],libraries:[['libraries','媒体库'],['duplicates','重复检查'],['review','待处理与质量']],scrape:[['tasks','刮削任务'],['sources','来源与择优'],['sites','站点凭据'],['connection','执行与网络'],['network','网络检测']],settings:[['general','常规'],['rules','分类规则'],['people','演员身份'],['backups','备份恢复'],['ledger','全部后台任务'],['lan','局域网访问']]};
 const managerQueryKeys={path:'m_lib',source:'m_source',status:'m_status',reason:'m_reason',search:'m_q',offset:'m_offset',online:'m_online',quality:'m_quality',duplicate:'m_duplicate',sort:'m_sort',directory:'m_directory',snapshot:'m_snapshot',selection_device:'m_sel_device',file:'m_file',video:'m_video',resource_offset:'m_resource',location:'m_location'};
 function managementLocation(){const url=new URL(location.href),raw=url.searchParams.get('manage');if(!raw)return null;const route=Object.hasOwn(managerRouteInfo,raw)?raw:'tasks';return {route,params:Object.fromEntries(Object.entries(managerQueryKeys).map(([key,param])=>[key,url.searchParams.get(param)||'']))}}
 function writeManagementLocation(route,params,replace=false){const url=new URL(location.href);url.searchParams.delete('manage');for(const key of Object.values(managerQueryKeys))url.searchParams.delete(key);if(route){url.searchParams.set('manage',route);for(const [key,param]of Object.entries(managerQueryKeys))if(params[key]!==undefined&&params[key]!==''&&params[key]!==null)url.searchParams.set(param,String(params[key]));}history[replace?'replaceState':'pushState']({...(replace?history.state:{}),velvetManager:route,browseReturn:managerNavigationState.browseReturn,diskFileReturn:managerNavigationState.diskFileReturn||null,managerUp:managerNavigationState.up||null},'',url)}
@@ -30,7 +31,7 @@ function managerGoUp(){
  return goManage(target,origin?.params||{},{replace:true,up:origin?.up||null,restorePosition:origin?.position});
 }
 
-function clearManagerTimers(){clearTimeout(diskTaskTimer);clearTimeout(diskInventoryTimer);clearTimeout(reviewTimer);clearTimeout(managerTaskTimer);clearTimeout(managerNetworkTimer);clearTimeout(duplicatesTimer);managerController?.abort();}
+function clearManagerTimers(){DiscoveryView.stop();clearTimeout(diskTaskTimer);clearTimeout(diskInventoryTimer);clearTimeout(reviewTimer);clearTimeout(managerTaskTimer);clearTimeout(managerNetworkTimer);clearTimeout(duplicatesTimer);managerController?.abort();}
 async function managerFetch(url){const ticket=managerRouteEpoch;const response=await fetch(url,{signal:managerController?.signal});const read=response.json.bind(response);response.json=async()=>{const data=await read();if(ticket!==managerRouteEpoch)throw new DOMException('页面已切换','AbortError');return data};return response}
 async function managerGet(url){const response=await managerFetch(url);if(!response.ok)throw Error('读取失败，请检查服务后重试');return response.json()}
 function renderManagerShell(title,body,footer=''){
@@ -68,7 +69,8 @@ async function goManage(route,params={},options={}){
  if(!options.history)writeManagementLocation(route,params,same||options.replace);
  renderManagerShell(managerRouteInfo[route].title,'<div class="managerLoading" role="status">正在加载…</div>');window.scrollTo({top:0});managerRendering=true;
  try{
-  if(['library-files','library-edit','library-new'].includes(route)){
+  if(route==='discovery')await DiscoveryView.render(params);
+  else if(['library-files','library-edit','library-new'].includes(route)){
    managedLibraries=(await managerGet('/api/libraries')).items;let index=managedLibraries.findIndex(item=>item.path===params.path);
    if(route!=='library-new'&&index<0){renderManagerShell('媒体库不可用','<p class="muted">这个媒体库已移除或路径已变更，请返回媒体库列表选择。</p>');return true}
    if(route==='library-files'){const desired={...params};await managerRenderers.files(index);if(ticket!==managerRouteEpoch)return false;$('mlFileStatus').value=['all','matched','pending','missing','error'].includes(desired.status)?desired.status:'all';$('mlFileSearch').value=desired.search||'';await loadLibraryFiles(Math.max(0,Number(desired.offset)||0));}

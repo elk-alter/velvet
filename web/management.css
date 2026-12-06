@@ -22,3 +22,29 @@ body.manager-open aside button.nav-active{background:transparent;color:var(--tex
 .diskDetailColumns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}.diskFileHero{padding:24px 0}.diskFileHero h3{font-size:25px;margin:12px 0}.diskFileStatus{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:16px;margin-top:18px}.diskFileStatus p{margin-bottom:0;color:var(--muted)}.diskFileFacts{display:grid;grid-template-columns:110px minmax(0,1fr);gap:12px 18px;margin:18px 0;font-size:13px}.diskFileFacts dt{color:var(--muted)}.diskFileFacts dd{margin:0;overflow-wrap:anywhere}.diskFileActions{flex-wrap:wrap}.diskDetailColumns .settingsSection{min-width:0}
 @media(max-width:850px){.diskDetailColumns{grid-template-columns:minmax(0,1fr);gap:0}.diskFileFacts{grid-template-columns:90px minmax(0,1fr);gap:12px}.diskFileHero h3{font-size:21px}}
 .lanQr{display:block;background:#fff;border-radius:8px;padding:6px;max-width:100%;height:auto}
+
+.ds-view {max-width:960px;margin-inline:auto;display:grid;gap:16px}
+.ds-view section,.ds-manage {min-width:0}
+.ds-actions,.ds-view form {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ds-view input:not([type=checkbox]),.ds-view select {min-width:0;max-width:100%}
+.ds-view input[type=url] {display:block;width:100%}
+.ds-view form label {flex:1 1 240px}
+.ds-view details {padding:12px 4px;border-bottom:1px solid var(--line)}
+.ds-view details details {margin-left:8px}
+.ds-view summary {cursor:pointer;overflow-wrap:anywhere}
+.ds-view details[open]>summary {margin-bottom:12px}
+.ds-view p {margin:6px 0;overflow-wrap:anywhere}
+.ds-view p:empty {display:none}
+.ds-view form {margin-block:10px}
+.ds-actions h3 {margin-right:auto}
+#dsStates {margin:12px 0}
+#dsStates [aria-pressed=true] {background:var(--text,#252525);color:var(--bg,#fff)}
+.ds-work {display:flex;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding:16px 0}
+.ds-work>div {min-width:0;overflow-wrap:anywhere}
+.ds-work h3 {font-size:1rem;margin:4px 0}
+.ds-work small,.ds-work p,.ds-view [data-timestamp] {color:var(--muted)}
+.ds-end {display:flex;align-items:flex-end;justify-content:center;flex-direction:column;gap:8px;flex-shrink:0}
+.ds-state {font-size:.82rem;font-weight:600}
+.ds-state[data-state=owned] {color:var(--accent)}
+#dsPages {justify-content:center}
+@media(max-width:500px){.ds-work{flex-wrap:wrap}.ds-end{flex-direction:row;align-items:center}.ds-view form input[name=name]{flex:1;width:140px}}

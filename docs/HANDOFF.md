@@ -1,5 +1,9 @@
 # Velvet 开发接力
 
+## Beta.7 开发交接
+
+`work/beta7-discovery` 实现 B7-01、B7-02。日用版本为下方记录的 Beta.6。发现功能的入口、支持来源、分页范围及离线行为见[使用说明](USAGE.md)。服务端与来源适配分别在 `velvet/discovery.py`、`velvet/discovery_sources.py`。前端入口见 `web/discovery.js`。使用合成库验证可运行 `python -m unittest tests.test_discovery -v` 和 `python scripts/check_discovery.py`。浏览器脚本需要 Playwright 和 Edge。发布前补真实来源连通性与 iPhone Safari 验收。
+
 ## Beta.6 已部署
 
 2026-12-07，从公开 Windows ZIP 升级日用 8765。当前运行版本 `0.1.0-beta.6`，已验证本机片库、版本对比和原局域网 HTTPS 登录入口。升级前的完整离线备份含缓存并通过校验，安装器同时保留 Beta.5 程序与资料。Beta.7 从 [路线图](ROADMAP.md) 的关注与发现需求开始。[发行页](https://github.com/elk-alter/velvet/releases/tag/v0.1.0-beta.6) · [发布验收](DELIVERY-STATUS.md)

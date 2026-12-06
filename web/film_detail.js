@@ -147,6 +147,7 @@ function editFilmCategories(){
 async function openRelatedFilms(kind,name){
  const id=selected.id;
  if(!name||!await closeDetail())return false;
+ if(window.managerNavigationState?.route==='discovery')await exitManager();
  const origin=captureView();
  const card=document.querySelector('#grid [data-video-id="'+Number(id)+'"]');
  if(card)origin.cardFocus=card.dataset.cardKey;
@@ -191,7 +192,7 @@ function renderSelectedFilmSummary(){
   <h2>${esc(v.title)}</h2>
   ${score||facts.length||badges.length?`<div class="filmFacts">${score}${facts.map(value=>`<span>${esc(value)}</span>`).join('')}${badges.map(([label,,reason])=>`<span title="${esc(reason)}">${label}</span>`).join('')}</div>`:''}
   <div class="filmCategories" aria-label="类别标签">${categories.map(tag=>`<button type="button" data-tag="${esc(tag)}" onclick="openDetailTag(this.dataset.tag)">${esc(tag)}</button>`).join('')}<button type="button" onclick="editFilmCategories()">编辑类别标签</button></div>
-  ${credits.length?`<dl class="filmCredits">${credits.map(([label,kind,values])=>`<div><dt>${label}</dt><dd>${values.filter(Boolean).map(value=>`<button type="button" data-kind="${kind}" data-name="${esc(value)}" onclick="openRelatedFilms(this.dataset.kind,this.dataset.name)">${esc(value)}</button>`).join(' ')}</dd></div>`).join('')}</dl>`:''}
+  ${credits.length?`<dl class="filmCredits">${credits.map(([label,kind,values])=>`<div><dt>${label}</dt><dd>${values.filter(Boolean).map(value=>`<button type="button" data-kind="${kind}" data-name="${esc(value)}" onclick="openRelatedFilms(this.dataset.kind,this.dataset.name)">${esc(value)}</button>${kind==='series'?DiscoveryView.followButton(kind,value):''}`).join(' ')}</dd></div>`).join('')}</dl>`:''}
   <details class="filmRecognition"><summary>自动识别依据${v.recognition&&Object.values(v.recognition).some(mark=>mark.conflict)?' · 有冲突待确认':''}</summary>${Object.entries(v.recognition||{}).map(([key,mark])=>`<p><strong>${esc(({censorship:'有码／无码',domestic:'国产',amateur:'素人'})[key])}</strong> · ${esc(mark.reason)}${mark.evidence?.length?`<small>${mark.evidence.map(item=>esc(item.source)+' '+esc(item.labels.join('、'))).join(' · ')}</small>`:''}</p>`).join('')}<button type="button" onclick="editor.open=true;$('editCensor').focus()">修正识别结果</button></details>
   ${v.plot?`<p class="filmPlot">${esc(v.plot)}</p>`:''}`;
 }
