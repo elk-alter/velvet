@@ -2,7 +2,7 @@
 
 本地 Codex 已从公开 Beta.3 接手。Beta.4 的找片与按筛选补资料已在桌面 Edge 和 iPhone Safari 完成验收，Windows 发行包已在独立数据副本完成 Beta.3 升级和回滚。五万条索引浏览性能、批次重启和源码包回归见[交付台账](DELIVERY-STATUS.md)。2026-12-06，本机日用 8765 已安装公开 Beta.4。原局域网入口以既有 CA 完成 HTTPS 登录页核验，旧程序及数据副本可回滚。
 
-Beta.5 的 B5-01、B5-02 已在 `work/beta5-people` 实现。演员页按片库身份关系聚合作品，显示来源艺名与作品署名；本地裁剪头像保存在库中，后续自动补全保留手选结果。下一步按 Beta.5 验收台账准备候选包与发布验证。 [版本需求](POST-ALPHA-PLAN.md) · [交付台账](DELIVERY-STATUS.md)
+Beta.5 的 B5-01、B5-02 已在 `work/beta5-people` 实现。演员页按片库身份关系聚合作品，显示来源艺名与作品署名；本地裁剪头像保存在库中，后续自动补全保留手选结果。候选源码包、Windows 安装包及从公开 Beta.4 的升级回切已通过本地验证。下一步为发布 CI 和独立设备复核。 [版本需求](POST-ALPHA-PLAN.md) · [交付台账](DELIVERY-STATUS.md)
 
 下列交接条目按当时的版本状态保留。
 
