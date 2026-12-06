@@ -441,17 +441,18 @@ class LibraryQuery:
             matched AS (SELECT {fields} FROM ranked WHERE chosen=1
                         UNION ALL SELECT {source_fields} FROM browse_version_rows v WHERE version_count=1 AND ({where}))
             SELECT {fields},{key} AS card_key FROM matched"""
-        c.execute('CREATE TEMP TABLE browse_matches AS '+sql,[*args,*args])
         gap=criteria.get('gap')
         if gap:
-            condition={'actors':"TRIM(COALESCE(vf.actors,''))=''",
-                       'cover':'vf.id NOT IN (SELECT id FROM cached_covers)',
-                       'pending':"vf.source NOT IN ('nfo','online','amane')"}[gap]
-            c.execute("""DELETE FROM browse_matches WHERE NOT EXISTS (
-                SELECT 1 FROM media_links l JOIN videos vf ON vf.id=l.video_id
-                JOIN browse_projection p ON p.video_id=vf.id AND p.visible=1
-                WHERE l.movie_key=browse_matches.movie_key AND l.version_key=browse_matches.version_key
-                  AND """+condition+')')
+            complete={'actors':"SELECT id FROM videos WHERE TRIM(COALESCE(actors,''))!=''",
+                      'cover':'SELECT id FROM cached_covers',
+                      'pending':"SELECT id FROM videos WHERE source IN ('nfo','online','amane')"}[gap]
+            # The chosen version is already authoritative. Single-file works can use its
+            # representative directly, while multi-part works check only visible parts.
+            sql+=f""" WHERE CASE WHEN part_count=1 THEN resume_id NOT IN ({complete})
+                ELSE EXISTS (SELECT 1 FROM media_links l JOIN browse_projection p
+                    ON p.video_id=l.video_id AND p.visible=1 WHERE l.movie_key=matched.movie_key
+                    AND l.version_key=matched.version_key AND l.video_id NOT IN ({complete})) END"""
+        c.execute('CREATE TEMP TABLE browse_matches AS '+sql,[*args,*args])
 
     def _summary(self,c):
         fields='movie_favorite,total_size,all_watched,all_missing'

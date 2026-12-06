@@ -111,6 +111,9 @@ class LanOwnerTests(unittest.TestCase):
         self.assertEqual(status, 200, payload)
         cookie = self.sign_in(credentials)
         self.assertIn('共享片库', self.request('/', headers=cookie)[2].decode())
+        self.assertEqual(self.request('/api/metadata-repair/status', b'{}',
+                                      headers={**cookie,'Content-Type':'application/json',
+                                               'X-Velvet-Token':self.app.TOKEN})[0],403)
         listing = json.loads(self.request('/api/viewer/catalog', headers=cookie)[2])
         self.assertEqual((listing['total'], [row['id'] for row in listing['items']]), (1, [shared]))
         detail = json.loads(self.request(f'/api/viewer/detail/{shared}', headers=cookie)[2])

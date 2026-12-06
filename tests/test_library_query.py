@@ -33,6 +33,21 @@ class LibraryQueryTests(unittest.TestCase):
         missing = query.query({'source':'missing_actor'})
         self.assertEqual([item['id'] for item in missing['items']], [other])
 
+    def test_gap_counts_follow_the_selected_version_and_visible_parts(self):
+        first=self.video('A/DEM-100 part1.mp4','DEM-100',height=2160,actors='Known')
+        second=self.video('A/DEM-100 part2.mp4','DEM-100',height=2160,actors='Known')
+        self.video('B/DEM-100.mp4','DEM-100',height=720,tags='Archive')
+        query=self.query_service()
+        self.assertEqual(query.query({'gap':'actors'})['movies'],0)
+        self.assertEqual(query.query({'tags':'["Archive"]','gap':'actors'})['movies'],1)
+        with self.app.db() as c:
+            c.execute("UPDATE videos SET actors='' WHERE id=?",(second,))
+        self.assertEqual(query.query({'gap':'actors'})['movies'],1)
+        (self.app.DATA/f'{first}-cover.jpg').write_bytes(b'cached fixture')
+        self.assertEqual(query.query({'gap':'cover'})['movies'],1)
+        (self.app.DATA/f'{second}-poster.jpg').write_bytes(b'cached fixture')
+        self.assertEqual(query.query({'gap':'cover'})['movies'],0)
+
     def test_server_page_is_bounded_and_does_not_build_whole_hierarchy(self):
         for i in range(12):self.video(f'{i}.mp4',f'DEMO-{i}',height=1080,duration=1200)
         query=self.query_service()
