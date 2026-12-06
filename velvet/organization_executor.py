@@ -1,5 +1,6 @@
 """Streaming copy executor for explicitly approved organization jobs."""
-from .organization_preflight import validate_manifest,path_conflicts,PreflightError
+from .organization_preflight import validate_manifest,path_conflicts,PreflightError,probe_volume
+from .exfat_publish import publish_exfat
 import ctypes
 import hashlib
 import os
@@ -76,6 +77,8 @@ class CopyExecutor:
         return target
 
     def verify_target(self,entry,details):
+        if details.get('publication_receipt')=='pending':
+            raise PreflightError(['publication_receipt_missing'])
         target=self.target_path(entry)
         identity=self.check_target_identity(target,entry,details.get('file_identity'))
         stamp=fingerprint(target)
@@ -148,12 +151,21 @@ class CopyExecutor:
             if not target.exists():
                 self.check_paths(entry)
                 if fingerprint(entry['source'])!=entry['fingerprint']:raise ValueError('Source changed before commit')
-                self.check_target_identity(temporary,entry,details['file_identity'])
+                temporary_identity=self.check_target_identity(temporary,entry,details['file_identity'])
                 stamp=fingerprint(temporary)
                 if stamp['sha256']!=entry['fingerprint']['sha256'] or stamp['size']!=entry['fingerprint']['size']:raise ValueError('Temporary changed before commit')
                 issues=path_conflicts(target,set())
                 if issues:raise PreflightError(issues)
-                publish_no_replace(temporary,target)
+                if os.name=='nt' and probe_volume(target.parent).get('filesystem','').upper()=='EXFAT':
+                    # exFAT can assign a different directory-entry id on rename.
+                    details['publication_receipt']='pending'
+                    self.save_details(job_id,ordinal,'committing',details)
+                    def record(identity):
+                        details.update(file_identity=identity,publication_receipt='recorded')
+                        self.save_details(job_id,ordinal,'committing',details)
+                    publish_exfat(temporary,target,temporary_identity,record)
+                else:
+                    publish_no_replace(temporary,target)
             self.verify_target(entry,details)
             self.jobs.transition(job_id,ordinal,'committing','committed',details);state='committed'
             self.checkpoint('committed',job_id,ordinal)

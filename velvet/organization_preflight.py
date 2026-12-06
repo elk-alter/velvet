@@ -8,7 +8,7 @@ import unicodedata
 from pathlib import Path
 
 
-LABELS={'planned_collision':'多个文件的目标名称冲突','long_path':'目标路径超过当前240字符限制','invalid_component':'目标含保留名称或不兼容字符','target_exists':'目标或同名变体已存在','linked_path':'路径包含链接或挂载绕行','parent_alias_collision':'父目录存在大小写或Unicode名称变体','target_parent_not_directory':'目标父路径被文件占用','target_permission_denied':'没有目标目录的创建权限','target_unavailable':'目标路径暂不可用','target_read_only':'目标卷只读','source_permission_denied':'没有源文件的移动权限','fat32_file_limit':'文件超过FAT32单文件限制','preflight_unavailable':'无法完成文件或设备预检','insufficient_space':'目标可用空间不足（含预留）','space_unavailable':'无法读取目标空间','temporary_path_too_long':'任务暂存名会超出路径长度限制，请缩短目录','source_read_denied':'源文件不可读或被其它程序独占','source_changed':'源文件已变化，请重新盘点','device_mismatch':'源设备身份变化，请重新连接核对','source_unavailable':'源文件暂不可用'}
+LABELS={'planned_collision':'多个文件的目标名称冲突','long_path':'目标路径超过当前240字符限制','invalid_component':'目标含保留名称或不兼容字符','target_exists':'目标或同名变体已存在','linked_path':'路径包含链接或挂载绕行','parent_alias_collision':'父目录存在大小写或Unicode名称变体','target_parent_not_directory':'目标父路径被文件占用','target_permission_denied':'没有目标目录的创建权限','target_unavailable':'目标路径暂不可用','target_read_only':'目标卷只读','source_permission_denied':'没有源文件的移动权限','publication_receipt_missing':'发布时中断，缺少目标身份回执，请核对已保留的源和目标文件','unstable_move_identity':'exFAT 改名可能改变文件身份，请选择校验复制或原位保留','fat32_file_limit':'文件超过FAT32单文件限制','preflight_unavailable':'无法完成文件或设备预检','insufficient_space':'目标可用空间不足（含预留）','space_unavailable':'无法读取目标空间','temporary_path_too_long':'任务暂存名会超出路径长度限制，请缩短目录','source_read_denied':'源文件不可读或被其它程序独占','source_changed':'源文件已变化，请重新盘点','device_mismatch':'源设备身份变化，请重新连接核对','source_unavailable':'源文件暂不可用'}
 
 
 class PreflightError(ValueError):
@@ -156,6 +156,7 @@ def validate_manifest(entries,device_identity):
             parent=parents[parent_key]
             if str(parent) not in volumes:volumes[str(parent)]=(probe_volume(parent),device_identity(parent))
             volume,identity=volumes[str(parent)]
+            if moving and volume.get('filesystem','').upper()=='EXFAT':codes.append('unstable_move_identity')
             if volume.get('read_only'):codes.append('target_read_only')
             size=entry.get('fingerprint',{}).get('size')
             if size is None:size=Path(entry['source']).stat().st_size

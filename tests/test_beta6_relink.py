@@ -57,6 +57,15 @@ class RelinkTests(unittest.TestCase):
                              (str(self.target),12,1))
             self.assertEqual(tuple(c.execute('SELECT movie_key,version_key,part_no FROM media_links WHERE video_id=?',(self.video,)).fetchone()),before)
 
+    def test_zero_settle_accepts_a_rounded_future_mtime(self):
+        import time
+        future=time.time()+15
+        os.utime(self.target,(future,future))
+        self.inventory.scan(self.second,hashing=True)
+        self.app.scan(folder_path=str(self.new))
+        with self.app.db() as c:
+            self.assertEqual(c.execute('SELECT path FROM videos WHERE id=?',(self.video,)).fetchone()[0],str(self.target))
+
     def test_beta5_full_inventory_can_restore_without_original_disk(self):
         with self.app.db() as c:
             c.execute("UPDATE videos SET file_hash='',hash_stamp='' WHERE id=?",(self.video,))

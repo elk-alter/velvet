@@ -349,7 +349,7 @@ def scan(force=False,folder_path=None,automatic=False):
        if NAS:server_media_location(p,MEDIA_ROOT)
        stat=p.stat()
        if LIBRARIES.owner(p,policies)!=folder:continue
-       if not LIBRARIES.included(p,policy,stat.st_size) or time.time()-stat.st_mtime<policy['settle_seconds']:continue
+       if not LIBRARIES.included(p,policy,stat.st_size) or (policy['settle_seconds'] and time.time()-stat.st_mtime<policy['settle_seconds']):continue
        if not LIBRARIES.filter_rows([{'path':str(p),'size':stat.st_size}]):continue
        alias=ORGANIZATION.locations.scan_alias(p,stat)
        if alias and alias['status']!='materialized':
@@ -759,7 +759,7 @@ def auto_scrape_tick():
   for row in rows:
    owner=LIBRARIES.owner(row['path'],policies)
    policy=next((p for p in policies if p['path']==owner),None)
-   if policy and (policy['automation']!='scrape' or not Path(policy['path']).is_dir() or not LIBRARIES.included(row['path'],policy,row['size'] or 0) or time.time()-(row['mtime'] or 0)<policy['settle_seconds']):continue
+   if policy and (policy['automation']!='scrape' or not Path(policy['path']).is_dir() or not LIBRARIES.included(row['path'],policy,row['size'] or 0) or (policy['settle_seconds'] and time.time()-(row['mtime'] or 0)<policy['settle_seconds'])):continue
    if not policy:continue
    code=row['code']
    if code in seen:continue

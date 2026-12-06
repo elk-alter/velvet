@@ -17,6 +17,15 @@ class OrganizationPreflightTests(unittest.TestCase):
     setUp=fixtures.OrganizationJobTests.setUp
     draft=fixtures.OrganizationJobTests.draft
 
+    def test_exfat_move_is_rejected_before_creating_staging_files(self):
+        with patch('velvet.organization_preflight.probe_volume',return_value={'filesystem':'exFAT','read_only':False}):
+            with self.assertRaises(PreflightError) as blocked:
+                self.jobs.prepare([{'source':str(self.source),'destination':str(self.target/'renamed.mp4'),
+                                    'operation':'move'}],self.scope,self.target)
+        self.assertIn('unstable_move_identity',blocked.exception.codes)
+        self.assertTrue(self.source.exists())
+        self.assertFalse((self.target/'renamed.mp4').exists())
+
     def test_long_target_path_is_rejected_before_registration(self):
         target=self.target.joinpath(*(['SyntheticDirectory'+str(i)+'x'*25 for i in range(6)]),'one.mp4')
         registered=[]

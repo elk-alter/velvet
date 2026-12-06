@@ -1,3 +1,4 @@
+import os
 import hashlib
 import unittest
 from pathlib import Path
@@ -26,6 +27,39 @@ class ExecutorTests(unittest.TestCase):
         return self.repository.bind_verified_copy(entry['video_id'],entry['destination'],entry['target_device'],job)
 
     def assert_source(self):self.assertEqual(hashlib.sha256(self.source.read_bytes()).hexdigest(),self.original)
+
+    @unittest.skipUnless(os.name=='nt','Windows file handle publication')
+    def test_locked_publication_refuses_collisions_and_records_new_identity(self):
+        from velvet.exfat_publish import publish_exfat
+        from velvet.organization_executor import file_identity
+        self.target.parent.mkdir(parents=True,exist_ok=True)
+        temp=self.target.with_name('pending.partial')
+        temp.write_bytes(b'synthetic')
+        expected=file_identity(temp)
+        receipts=[]
+        self.target.write_bytes(b'occupied')
+        with self.assertRaises(OSError):
+            publish_exfat(temp,self.target,expected,receipts.append)
+        self.assertEqual(self.target.read_bytes(),b'occupied')
+        fresh=self.target.with_name('new.mp4')
+        with self.assertRaises(ValueError):
+            publish_exfat(temp,fresh,[0,0],receipts.append)
+        self.assertFalse(fresh.exists())
+        self.assertEqual(receipts,[])
+        publish_exfat(temp,fresh,expected,receipts.append)
+        self.assertEqual(receipts,[file_identity(fresh)])
+        self.assertEqual(fresh.read_bytes(),b'synthetic')
+        self.assertFalse(temp.exists())
+
+    def test_unrecorded_exfat_publication_never_adopts_existing_target(self):
+        executor=CopyExecutor(self.jobs,self.bind)
+        entry=self.jobs.get(self.job)['payload']['entries'][0]
+        self.target.parent.mkdir(parents=True,exist_ok=True)
+        self.target.write_bytes(self.source.read_bytes())
+        stat=self.target.stat()
+        with self.assertRaisesRegex(ValueError,'回执'):
+            executor.verify_target(entry,{'publication_receipt':'pending','file_identity':[stat.st_dev,stat.st_ino]})
+        self.assert_source()
 
     def test_real_copy_verification_binding_and_idempotent_run(self):
         executor=CopyExecutor(self.jobs,self.bind)

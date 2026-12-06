@@ -13,7 +13,7 @@
 
 实现提交 `abff0ac` 的本机全量回归共 507 项，506 项通过，1 项为其它平台的残片保留测试，在 Windows 跳过。295 份跟踪文件通过源码检查；从源码 ZIP 解压后重新运行 7 项定向测试通过。以 Beta.5 的发布提交 `dd0fcb4` 演练数据升级、幂等重启及整库回滚，核对 18 张受保护的数据表。[跨平台 CI](https://github.com/elk-alter/velvet/actions/runs/47649257450)
 
-GitHub 的 Windows Python 3.10 和 Ubuntu Python 3.12 检查均通过。Windows 作业完成既有版本升级与回滚、Edge 局域网访问和安装包实测。本次交付为开发分支，本机日用服务仍为 Beta.5。物理拔盘、exFAT 和 Beta.6 的 iPhone Safari 真机待验。
+GitHub 的 Windows Python 3.10 和 Ubuntu Python 3.12 检查均通过。Windows 作业完成既有版本升级与回滚、Edge 局域网访问和安装包实测。本次交付为开发分支，本机日用服务仍为 Beta.5。2026-12-07 增补 Windows NTFS → exFAT 实盘测试：以合成文件复现并修复时间舍入导致跳过扫描、目录项改名后身份变化导致续跑失败。42 项定向回归通过，覆盖字幕、跨卷重扫、断点恢复、撤销、同名目标保护和拒绝缺回执目标。突然物理拔盘与 iPhone Safari 真机另记。
 
 ## Beta.5 发布验收
 
