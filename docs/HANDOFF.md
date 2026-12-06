@@ -1,6 +1,6 @@
 # Velvet 开发接力
 
-本地 Codex 已从公开 Beta.3 接手。Beta.4 的找片与按筛选补资料已在桌面 Edge 和 iPhone Safari 完成验收，Windows 发行包已在独立数据副本完成 Beta.3 升级和回滚。五万条索引浏览性能、批次重启和源码包回归见[交付台账](DELIVERY-STATUS.md)。日用 8765 的健康接口仍返回 Beta.3。
+本地 Codex 已从公开 Beta.3 接手。Beta.4 的找片与按筛选补资料已在桌面 Edge 和 iPhone Safari 完成验收，Windows 发行包已在独立数据副本完成 Beta.3 升级和回滚。五万条索引浏览性能、批次重启和源码包回归见[交付台账](DELIVERY-STATUS.md)。2026-12-06，本机日用 8765 已安装公开 Beta.4。原局域网入口以既有 CA 完成 HTTPS 登录页核验，旧程序及数据副本可回滚。
 
 下一版 Beta.5 为演员资料。B5-01 从 `velvet/library_governance.py` 的别名关系和按文件拆分记录入手，在演员页同时检索艺名并保留每部原始署名。B5-02 从 `velvet/people_catalog.py` 的头像缓存入手，接入本地选图、裁剪、完整备份与恢复。沿用合成样本检查同名不同人、多人出演、无署名和偏好撤销。见[版本需求](POST-ALPHA-PLAN.md)及[路线图](ROADMAP.md)。
 

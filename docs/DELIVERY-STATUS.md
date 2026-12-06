@@ -10,6 +10,10 @@ Windows Edge 五万条合成记录三轮测得空索引首屏中位数 3096 ms�
 
 2026-12-06，Windows Python 3.10 与 Ubuntu Python 3.12 的[最终 CI](https://github.com/elk-alter/velvet/actions/runs/47639897261) 均通过。已核对公开预发布标签对应的提交为 `ba13c77e008ff17934cc8d17c9976ce880883ae3`。通过匿名下载逐一校验 Windows ZIP、源码 ZIP 及校验和清单，三件附件与验收构建字节一致。本机日用端口 8765 的健康检查返回 Beta.3。 [Beta.4 发行页](https://github.com/elk-alter/velvet/releases/tag/v0.1.0-beta.4)
 
+### Beta.4 本机部署
+
+2026-12-06 使用公开 Windows ZIP，安装前 SHA-256 与发布清单一致。以安装器安全停止 Beta.3，在单独的数据副本升级，同一端口验证 Beta.4 健康响应和补资料静态资源。逐条对比视频身份、路径、收藏、评分、进度、已看和字段锁，演员偏好、资料与整理步骤亦一致。设置文件和局域网配置逐字节保留。用原 CA 及原局域网地址验证 HTTPS 登录页，保留原程序及资料以便回滚。
+
 ## beta.3 开发候选
 
 - `96c107e` 解压源码包，在 Windows Python 3.10（含局域网测试依赖）运行全量回归：491 项通过、1 项跳过、零失败。源码 ZIP 注释匹配完整提交；源码和 Windows ZIP 的 SHA-256 均匹配清单，Windows ZIP 的 284 个载荷文件及安装入口均与源码包逐字节对应。尚未运行该候选的 GitHub CI，也未发布。
