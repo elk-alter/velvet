@@ -1,43 +1,43 @@
 """Sanitized source inventory. Never expose upstream configuration secrets."""
 import json
-import threading
-import time
 from pathlib import Path
 
-NATIVE_SOURCES = ('javbus','jav321','fc2','fc2club','fc2ppvdb','freejavbt','airav','xcity','javdb','javlibrary')
+CATALOG = json.loads(Path(__file__).with_name('sources.json').read_text(encoding='utf-8'))
+NATIVE_SOURCES = tuple(row['id'] for row in CATALOG)
 
+# General-purpose fallbacks first. Specialist services only run for matching routes.
+RECOMMENDED=('javbus','javdb','fc2','freejavbt','airav','avbase','jav321','xcity','javlibrary',
+             'fc2club','fc2ppvdb','official','prestige','mgstage','faleno','dahlia','kin8','giga',
+             'getchu','dmm','avsox','iqqtv','r18dev','theporndb')
+
+def transport_defaults(config):
+    if config.get('scrape_strategy') == 'auto':
+        return {'timeout': 8, 'retries': 0}
+    return {'timeout': 20, 'retries': 1}
+
+
+def route_for(code,enabled,smart=False,site_options=None):
+    import os,re
+    fc2=bool(re.fullmatch(r'FC2-(?:PPV-)?\d+',code,re.I))
+    eligible=({'fc2','fc2club','fc2ppvdb','freejavbt','airav','javdb','theporndb'} if fc2
+              else set(NATIVE_SOURCES)-{'fc2','fc2club','fc2ppvdb'})
+    if smart:
+        specialists={'kin8':r'(?:KIN8|K8)','faleno':r'(?:FSDSS|FADSS|MGOLD|JIMMY)',
+                     'dahlia':r'DLDSS','prestige':r'(?:ABP|ABW|ABS|PRED|CHN|DOC)',
+                     'mgstage':r'\d{2,}[A-Z]','getchu':r'(?:GETCHU-|\d+$)'}
+        for site,pattern in specialists.items():
+            if not re.match(pattern,code,re.I):eligible.discard(site)
+        if not os.environ.get('VELVET_R18_DSN'):eligible.discard('r18dev')
+        if not (site_options or {}).get('theporndb',{}).get('api_token'):eligible.discard('theporndb')
+    return [source for source in enabled if source in eligible]
 
 class SourceCatalog:
-    def __init__(self, request, config):
-        self.request = request
-        self.config = config
-        self.lock = threading.Lock()
-        self.cache = None
+    def __init__(self,config):
+        self.config=config
 
-    def snapshot(self, refresh=False):
-        with self.lock:
-            if self.cache and not refresh and time.time()-self.cache['checked_at']<60:
-                upstream = self.cache
-            else:
-                upstream = {'connected': False, 'version': None, 'routes': {}, 'error': '', 'checked_at': time.time()}
-                try:
-                    health = self.request('health')
-                    config = self.request('config')
-                    routes = config.get('scraping', {}).get('content_routes', {})
-                    if not isinstance(routes, dict):
-                        raise ValueError('invalid route schema')
-                    upstream.update(connected=True,version=str(health.get('version',''))[:40],routes={str(kind):[s for s in sources if isinstance(s,str) and len(s)<100] for kind,sources in routes.items() if isinstance(sources,list)})
-                except Exception:
-                    upstream['error']='本机 Amane 未连接，请检查服务地址与 Token；内置来源仍可独立使用'
-                self.cache=upstream
-        cfg = self.config()
-        rows=json.loads(Path(__file__).with_name('sources.json').read_text(encoding='utf-8'))
-        configured={source for route in upstream['routes'].values() for source in route}
-        known={row['id'] for row in rows}
-        rows.extend({'id':source,'url':''} for source in sorted(configured-known))
-        for row in rows:
-            row.update(native=row['id'] in NATIVE_SOURCES,
-                       native_enabled=row['id'] in cfg.get('scrape_sources',[]),
-                       amane_enabled=row['id'] in configured,
-                       kinds=[kind for kind,sources in upstream['routes'].items() if row['id'] in sources])
-        return {'items':rows,'upstream':upstream,'engine':cfg.get('scrape_engine','external')}
+    def snapshot(self,refresh=False):
+        cfg=self.config()
+        enabled=set(cfg.get('scrape_sources',NATIVE_SOURCES))
+        return {'items':[dict(row,native=True,native_enabled=row['id'] in enabled,kinds=[]) for row in CATALOG],
+                'engine':'builtin','strategy':cfg.get('scrape_strategy','auto'),
+                'field_priority':bool(cfg.get('scrape_field_priority'))}

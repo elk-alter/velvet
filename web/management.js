@@ -2,26 +2,50 @@ let managedLibraries=[],managerSection="sources",managerTaskTimer,managerNetwork
 function showScrapeHub(){showTaskCenter()}
 let nativeSiteSettings=[];
 async function showSiteSettings(){try{managerSection='sources';nativeSiteSettings=(await(await managerFetch('/api/scrape-sites')).json()).items;openManager('内置站点设置',`<p class="muted">独立配置站点地址、超时、重试和登录 Cookie。Cookie 只保存在服务端，留空保留；不会回传到页面。访问验证仍需你在来源站点完成。</p><label>来源<select id="nativeSite" onchange="renderSiteSettings()">${nativeSiteSettings.map(s=>`<option value="${esc(s.id)}">${esc(s.id)}</option>`).join('')}</select></label><div id="nativeSiteForm"></div>`,`<button class="accent" onclick="saveSiteSettings()">保存站点设置</button>`);renderSiteSettings()}catch(e){if(e.name==='AbortError')return;toast(e.message)}}
-function renderSiteSettings(){const s=nativeSiteSettings.find(s=>s.id===$('nativeSite').value);$('nativeSiteForm').innerHTML=`<label>自定义 HTTPS 地址（留空使用默认）<input id="siteBase" value="${esc(s.base_url)}" placeholder="https://来源站点"></label><div class="fields"><label>请求超时（秒）<input id="siteTimeout" type="number" min="5" max="60" value="${s.timeout}"></label><label>失败重试次数<input id="siteRetries" type="number" min="0" max="2" value="${s.retries}"></label></div><label>Cookie <small>${s.cookie_configured?'已配置 · 不显示原值':'尚未配置'}</small><textarea id="siteCookie" autocomplete="off" placeholder="留空保留已保存的 Cookie"></textarea></label><label style="flex-direction:row;align-items:center"><input type="checkbox" id="clearSiteCookie" style="width:auto"> 清除已保存 Cookie</label><p class="muted">自动刮削复用七天内的来源缓存；手动“重新刮削”会强制重新获取。修改站点配置后，该站旧缓存失效。</p>`}
-async function saveSiteSettings(){const saveTicket=managerRouteEpoch;try{await api('/api/scrape-sites',{source:$('nativeSite').value,base_url:$('siteBase').value.trim(),timeout:Number($('siteTimeout').value),retries:Number($('siteRetries').value),cookie:$('siteCookie').value.trim(),clear_cookie:$('clearSiteCookie').checked});toast('站点设置已保存');if(saveTicket!==managerRouteEpoch)return;await showSiteSettings()}catch(e){if(e.name==='AbortError')return;toast(e.message)}}
-async function showScrapeConnection(){const renderTicket=managerRouteEpoch;await refresh();if(renderTicket!==managerRouteEpoch)return;managerSection='sources';const cfg=library.settings;openManager('刮削连接',`<label>执行引擎<select id="hubEngine"><option value="builtin" ${cfg.scrape_engine==='builtin'?'selected':''}>Velvet 内置</option><option value="external" ${cfg.scrape_engine!=='builtin'?'selected':''}>Amane 完整引擎</option></select></label><label>内置代理<input id="hubProxy" value="${esc(cfg.scrape_proxy||'')}" placeholder="http://127.0.0.1:10808"></label><label>Amane 地址<input id="hubUrl" value="${esc(cfg.amane_url||'http://127.0.0.1:18000')}"></label><label>Amane Token<input type="password" autocomplete="new-password" id="hubToken" placeholder="留空保留现有 Token"></label><p class="muted">内置代理只用于 Velvet 的采集与头像下载。完整引擎使用 Amane 自己的网络设置。</p>`,`<button class="accent" onclick="saveHubConnection()">保存执行设置</button>`)}
-async function saveHubConnection(){const saveTicket=managerRouteEpoch;try{const advanced=$('advancedOnline')?{online:$('advancedOnline').checked,provider:$('advancedProvider').value.trim(),api_key:$('advancedKey').value}:null;await api('/api/amane-settings',{engine:$('hubEngine').value,proxy:$('hubProxy').value.trim(),url:$('hubUrl').value.trim(),token:$('hubToken').value.trim(),aliases:library.settings.tag_aliases||{}});if(advanced)await api('/api/settings',advanced);toast('执行设置已保存');if(saveTicket!==managerRouteEpoch)return;showScrapeConnection()}catch(e){if(e.name==='AbortError')return;toast(e.message)}}
+async function signInSource(disable=false){
+ const route=managerRouteEpoch;
+ await api('/api/scrape-sites/login',{source:'javdb',disable});
+ if(route!==managerRouteEpoch)return;
+ nativeSiteSettings.find(s=>s.id==='javdb').session_enabled=!disable;
+ renderSiteSettings();
+ toast(disable?'已停用专用会话':'请在专用 Edge 窗口登录，完成后返回 Velvet');
+}
+async function recommendedSources(){
+ await api('/api/scrape/recommended',{});
+ toast('已启用推荐来源，保留字段优先级');
+ await showScrapingOptions();
+}
+async function startRefill(button){
+ button.disabled=true;
+ try{
+  const result=await api('/api/scrape/refill',{});
+  toast(result.started?`已开始补全，更新 ${result.updated} 个编号，${result.ambiguous} 项需核对`:'补全正在进行');
+  if(managerNavigationState.route==='tasks')await showTaskCenter();
+ }finally{button.disabled=false}
+}
+function renderSiteSettings(){const s=nativeSiteSettings.find(s=>s.id===$('nativeSite').value);$('nativeSiteForm').innerHTML=`${s.id==='javdb'?(s.browser_login?`<div class="row"><button type="button" class="accent" onclick="signInSource()">${s.session_enabled?'重新登录 JavDB':'登录 JavDB'}</button>${s.session_enabled?'<button type="button" onclick="signInSource(true)">停用专用会话</button>':''}</div><p class="muted">在专用 Edge 窗口登录一次，返回 Velvet 即可刮削。窗口可最小化；会话过期时再登录。</p>`:'<p class="muted">可在 Windows 主机的本地页面登录 JavDB。</p>'):''}${s.id==='theporndb'?`<label>API Token <small>${s.token_configured?'已配置':'尚未配置'}</small><input id="nativeApiToken" type="password" autocomplete="off"></label><label><input id="nativeClearToken" type="checkbox"> 清除 API Token</label>`:''}${s.id==='r18dev'?'<p>从本地 PostgreSQL 镜像读取。连接由服务环境变量 VELVET_R18_DSN 提供。</p>':''}<label>自定义 HTTPS 地址（留空使用默认）<input id="siteBase" value="${esc(s.base_url)}" placeholder="https://来源站点"></label><div class="fields"><label>请求超时（秒）<input id="siteTimeout" type="number" min="5" max="60" value="${s.timeout}"></label><label>失败重试次数<input id="siteRetries" type="number" min="0" max="2" value="${s.retries}"></label></div><label>Cookie <small>${s.cookie_configured?'已配置 · 不显示原值':'尚未配置'}</small><textarea id="siteCookie" autocomplete="off" placeholder="留空保留已保存的 Cookie"></textarea></label><label style="flex-direction:row;align-items:center"><input type="checkbox" id="clearSiteCookie" style="width:auto"> 清除已保存 Cookie</label><p class="muted">自动刮削复用七天内的来源缓存；手动“重新刮削”会强制重新获取。修改站点配置后，该站旧缓存失效。</p>`}
+async function saveSiteSettings(){const saveTicket=managerRouteEpoch;try{await api('/api/scrape-sites',{source:$('nativeSite').value,api_token:$('nativeApiToken')?.value||'',clear_api_token:!!$('nativeClearToken')?.checked,base_url:$('siteBase').value.trim(),timeout:Number($('siteTimeout').value),retries:Number($('siteRetries').value),cookie:$('siteCookie').value.trim(),clear_cookie:$('clearSiteCookie').checked});toast('站点设置已保存');if(saveTicket!==managerRouteEpoch)return;await showSiteSettings()}catch(e){if(e.name==='AbortError')return;toast(e.message)}}
+async function showScrapeConnection(){
+ const ticket=managerRouteEpoch;await refresh();if(ticket!==managerRouteEpoch)return;
+ openManager('刮削网络',`<label>代理地址<input id="hubProxy" value="${esc(library.settings.scrape_proxy||'')}" placeholder="使用系统网络"></label>`,`<button onclick="saveHubConnection()">保存网络设置</button>`);
+}
+async function saveHubConnection(){
+ const ticket=managerRouteEpoch;
+ await api('/api/amane-settings',{engine:'builtin',proxy:$('hubProxy').value.trim()});
+ if($('advancedOnline'))await api('/api/settings',{online:$('advancedOnline').checked,provider:$('advancedProvider').value.trim(),api_key:$('advancedKey').value});
+ if(ticket===managerRouteEpoch)toast('网络设置已保存');
+}
 function closeManager(){return exitManager()}
 function openManager(title,body,footer=''){renderManagerShell(title,body,footer)}
 let sourceCatalog=null;
 async function showScrapingOptions(force=false){managerSection="sources";
  try{
   const r=await managerFetch('/api/source-catalog'+(force?'?refresh=1':''));if(!r.ok)throw Error('来源目录需要新版后端，请重启服务');sourceCatalog=await r.json();
-  const d=sourceCatalog,u=d.upstream;
-  const kindNames={censored:'有码',uncensored:'无码',chinese:'中文',western:'欧美',fc2:'FC2',amateur:'素人',hentai:'动画'};
-  openManager('刮削来源',`<div class="row"><span class="sourceTag">${d.engine==='builtin'?'当前：内置引擎':'当前：Amane 完整引擎'}</span><span class="muted">${u.connected?'本机 Amane '+esc(u.version)+' 已连接':esc(u.error)}</span></div><div class="sourceSummary"><div><b>${d.items.length}</b><small>来源目录</small></div><div><b>${d.items.filter(s=>s.native).length}</b><small>已移植，可独立执行</small></div><div><b>${d.items.filter(s=>s.amane_enabled).length}</b><small>本机路线启用来源</small></div></div><div class="row"><button class="accent" onclick="showNativeOptions()">配置内置来源</button><button onclick="showScrapeConnection()">执行引擎与连接</button><button onclick="showScrapingOptions(true)">刷新本机配置</button></div><p class="muted">内置来源直接由 Velvet 执行。其余来源通过本机 Amane 使用已有配置、凭据和采集能力；未复制账号信息。切换引擎前须完成或取消当前任务。</p><div style="overflow:auto"><table class="sourceTable"><thead><tr><th>来源</th><th>执行方式</th><th>当前启用</th><th class="sourceHost">类型路线 / 站点</th></tr></thead><tbody>${d.items.map(s=>`<tr><td><strong>${esc(s.id)}</strong></td><td><span class="sourceTag ${s.native?'':'remote'}">${s.native?'内置 + Amane':'经 Amane'}</span></td><td>${d.engine==='builtin'?(s.native&&s.native_enabled?'内置已启用':'未启用'):(s.amane_enabled?'路线已启用':'路线未启用')}</td><td class="sourceHost">${s.kinds.map(k=>esc(kindNames[k]||k)).join(' · ')||'—'}<small>${esc(s.url)}</small></td></tr>`).join('')}</tbody></table></div><h3>本机 Amane 的分类路线</h3><p class="muted">完整引擎按这些路线择源，保留它原有的字段优先级、语言和浏览器设置。此处只读取；更改完整引擎路线请到 Amane 配置。</p><dl class="routeList">${Object.entries(u.routes).map(([kind,sources])=>`<dt>${esc(kindNames[kind]||kind)}</dt><dd>${sources.map(esc).join(' → ')}</dd>`).join('')}</dl>`);
+  const items=sourceCatalog.items;
+  openManager('刮削来源',`<div class="row"><b>${items.filter(s=>s.native_enabled).length} / ${items.length} 个内置来源已启用</b><span class="muted">${sourceCatalog.strategy==='custom'?'按手动顺序查询':sourceCatalog.field_priority?'按字段优先级补全':'按近期命中与响应速度选源'}</span><button onclick="recommendedSources()">使用推荐来源</button><button onclick="showNativeOptions()">调整来源与优先级</button><button onclick="goManage('sites')">管理站点登录</button></div>
+   <div class="taskTableWrap"><table class="sourceTable"><thead><tr><th>来源</th><th>状态</th><th>站点</th></tr></thead><tbody>${items.map(s=>`<tr><td>${esc(s.id)}</td><td>${s.native_enabled?'已启用':'未启用'}</td><td>${esc(s.url)}</td></tr>`).join('')}</tbody></table></div>`);
  }catch(e){if(e.name==='AbortError')return;toast(e.message)}
 }
-async function useAmaneSources(){try{
- await refresh();const cfg=library.settings;
- await api('/api/amane-settings',{engine:'external',url:cfg.amane_url||'http://127.0.0.1:18000',proxy:cfg.scrape_proxy||'',aliases:cfg.tag_aliases||{}});
- toast('已切换本机 Amane 完整引擎，沿用现有来源路线');await showScrapingOptions();
-}catch(e){if(e.name==='AbortError')return;toast(e.message)}}
 let managerTaskFilter='all',managerRetryFilter='',managerRetryBusy=false,managerTaskOffset=0,managerTaskRequest=0;
 const managerTaskPageSize=30;
 const managerRetrySelection=new Set();
@@ -134,7 +158,7 @@ async function previewFilteredScrapeRetry(){
  finally{managerRetryBusy=false;updateManagerRetryButton()}
 }
 async function showTaskCenter(){managerSection="tasks";
- openManager('任务',`<div class="row"><label style="margin:0;flex-direction:row;align-items:center"><input id="managerAuto" type="checkbox" style="width:auto" onchange="setManagerAuto(this.checked)"> 自动刮削</label><button onclick="syncManagerMetadata()">同步资料与图片</button><button onclick="browseUnidentified()">核对未识别编号</button><button onclick="goManage('ledger')">查看全部后台任务</button><span id="managerTaskStatus" class="muted"></span></div><div class="taskFilters">${[['all','全部'],['queued','排队中'],['running','运行中'],['done','已完成'],['failed','失败'],['images','图片失败']].map(([value,label])=>`<button class="${value===managerTaskFilter?'active':''}" onclick="changeManagerTaskFilter('${value}')">${label}</button>`).join('')}</div>${managerTaskFilter==='failed'?`<div class="row"><label>失败原因<select aria-label="失败原因" onchange="changeManagerRetryFilter(this.value)"><option value="">所有原因</option>${Object.entries(scrapeFailureNames).map(([value,label])=>`<option value="${value}" ${value===managerRetryFilter?'selected':''}>${label}</option>`).join('')}</select></label><button id="managerRetrySelected" type="button" onclick="submitManagerRetry([...managerRetrySelection])" disabled>重试已选 (0)</button><button id="managerRetryFiltered" type="button" onclick="previewFilteredScrapeRetry()">重试全部可重试项</button></div>`:''}<div id="managerTasks" aria-live="polite"></div>`);
+ openManager('任务',`<div class="row"><button class="accent" onclick="startRefill(this)">一键补全</button><label style="margin:0;flex-direction:row;align-items:center"><input id="managerAuto" type="checkbox" style="width:auto" onchange="setManagerAuto(this.checked)"> 自动刮削</label><button onclick="syncManagerMetadata()">同步资料与图片</button><button onclick="browseUnidentified()">核对未识别编号</button><button onclick="goManage('ledger')">查看全部后台任务</button><span id="managerTaskStatus" class="muted"></span></div><div class="taskFilters">${[['all','全部'],['queued','排队中'],['running','运行中'],['done','已完成'],['failed','失败'],['images','图片失败']].map(([value,label])=>`<button class="${value===managerTaskFilter?'active':''}" onclick="changeManagerTaskFilter('${value}')">${label}</button>`).join('')}</div>${managerTaskFilter==='failed'?`<div class="row"><label>失败原因<select aria-label="失败原因" onchange="changeManagerRetryFilter(this.value)"><option value="">所有原因</option>${Object.entries(scrapeFailureNames).map(([value,label])=>`<option value="${value}" ${value===managerRetryFilter?'selected':''}>${label}</option>`).join('')}</select></label><button id="managerRetrySelected" type="button" onclick="submitManagerRetry([...managerRetrySelection])" disabled>重试已选 (0)</button><button id="managerRetryFiltered" type="button" onclick="previewFilteredScrapeRetry()">重试全部可重试项</button></div>`:''}<div id="managerTasks" aria-live="polite"></div>`);
  await renderManagerTasks();
 }
 async function renderManagerTasks(){clearTimeout(managerTaskTimer);
@@ -175,7 +199,7 @@ async function openManagerScrapeFile(code){
 }
 async function retryManagerTask(code){try{const video=await managerGet('/api/library/lookup?code='+encodeURIComponent(code));await api('/api/amane-submit',{ids:[video.id]});await renderManagerTasks()}catch(e){if(e.name==='AbortError')return;toast(e.message)}}
 async function syncManagerMetadata(){try{toast('正在同步资料与图片');await api('/api/amane-sync',{});await refresh();if($('managerTasks'))await renderManagerTasks()}catch(e){if(e.name==='AbortError')return;toast(e.message)}}
-const networkReason={proxy_unreachable:'本机刮削代理拒绝连接，请检查客户端和端口',network:'连接失败，请检查代理和网络',timeout:'请求超时',dns:'域名解析失败',tls:'TLS 证书或握手失败',not_found:'检测入口不存在',rate_limited:'来源限流',http_error:'来源拒绝请求',server_error:'来源服务异常',cloudflare_challenge:'需要访问验证',cloudflare_blocked:'访问被拦截',ip_banned:'IP 被限制',geo_restricted:'地区限制',age_verification:'年龄确认页面',empty_response:'空响应',unexpected_response:'响应格式异常',unexpected:'检测异常',unknown_source:'未知来源',disabled:'来源已禁用',service_unavailable:'外部服务不可用，请检查地址和 Token'};
+const networkReason={proxy_unreachable:'本机刮削代理拒绝连接，请检查客户端和端口',network:'连接失败，请检查代理和网络',timeout:'请求超时',dns:'域名解析失败',tls:'TLS 证书或握手失败',not_found:'检测入口不存在',rate_limited:'来源限流',http_error:'来源拒绝请求',server_error:'来源服务异常',cloudflare_challenge:'需要访问验证',cloudflare_blocked:'访问被拦截',ip_banned:'IP 被限制',geo_restricted:'地区限制',age_verification:'年龄确认页面',empty_response:'空响应',unexpected_response:'响应格式异常',unexpected:'检测异常',unknown_source:'未知来源',disabled:'来源已禁用',login_required:'请检查站点登录或 API Token',depends_on_studio:'根据编号选择片商官网',local_mirror:'使用本地镜像，请检查数据库连接',api_error:'API 未返回有效数据'};
 async function showNetwork(){managerSection="network";
  openManager('网络检测',`<p class="muted">使用已保存的引擎、来源与代理配置。检测不会提交刮削任务；连通不代表每个编号都能匹配。</p><div class="row"><button class="accent" id="networkRun" onclick="runNetwork()">检测当前来源</button><button onclick="showScrapingOptions()">来源与字段优先级</button></div><div id="networkResults" aria-live="polite"></div>`);
  await renderNetwork();
@@ -186,7 +210,7 @@ async function renderNetwork(){clearTimeout(managerNetworkTimer);
   const r=await managerFetch('/api/network');if(!r.ok)throw Error('服务未更新或无法访问');const d=await r.json();
   if(!$('networkResults')||$('managerView').hidden)return;
   $('networkRun').disabled=d.running;
-  $('networkResults').innerHTML=`<p class="muted">${d.engine?`检测模式：${d.engine==='builtin'?'内置引擎':'外部服务'} · ${d.proxy_enabled?'已使用代理':'直连或外部服务自身网络配置'}`:'尚未检测'}${d.checked_at?' · '+new Date(d.checked_at*1000).toLocaleString():''}</p>`+d.items.map(item=>`<div class="folder"><div><strong>${esc(item.source_id)}</strong><p>${({ok:'可访问',failed:'不可用于当前访问',skipped:'未检测',pending:'检测中…'})[item.status]||esc(item.status)}${item.elapsed_ms!=null?' · '+item.elapsed_ms+' ms':''}${item.http_status?' · HTTP '+item.http_status:''}</p><small>${esc(networkReason[item.reason]||item.reason||'')} ${esc(item.url||'')}</small></div><button data-source="${esc(item.source_id)}" onclick="runNetwork([this.dataset.source])" ${d.running?'disabled':''}>重新检测</button></div>`).join('');
+  $('networkResults').innerHTML=`<p class="muted">${d.engine?`检测模式：内置引擎 · ${d.proxy_enabled?'已使用代理':'直连'}`:'尚未检测'}${d.checked_at?' · '+new Date(d.checked_at*1000).toLocaleString():''}</p>`+d.items.map(item=>`<div class="folder"><div><strong>${esc(item.source_id)}</strong><p>${({ok:'可访问',failed:'不可用于当前访问',skipped:'未检测',pending:'检测中…'})[item.status]||esc(item.status)}${item.elapsed_ms!=null?' · '+item.elapsed_ms+' ms':''}${item.http_status?' · HTTP '+item.http_status:''}</p><small>${esc(networkReason[item.reason]||item.reason||'')} ${esc(item.url||'')}</small></div><button data-source="${esc(item.source_id)}" onclick="runNetwork([this.dataset.source])" ${d.running?'disabled':''}>重新检测</button></div>`).join('');
   if(d.running)managerNetworkTimer=setTimeout(renderNetwork,1000);
  }catch(e){if(e.name==='AbortError')return;if($('networkResults'))$('networkResults').textContent=e.message;}
 }
@@ -195,7 +219,7 @@ let nativeSourceOrder=[],nativeSourceEnabled=new Set(),nativeFieldPriority={};
 const nativeFields={title:'标题',actors:'演员',tags:'分类标签',studio:'厂商',release:'发行日期',plot:'简介',poster_urls:'海报',thumb_urls:'封面',runtime:'片长',series:'系列',directors:'导演',publisher:'发行商'};
 async function showNativeOptions(){
  const renderTicket=managerRouteEpoch;managerSection='sources';await refresh();if(renderTicket!==managerRouteEpoch)return;const c=library.settings;
- const available=sourceCatalog?sourceCatalog.items.filter(s=>s.native).map(s=>s.id):['javbus','jav321','fc2','fc2club','fc2ppvdb','freejavbt','airav','xcity'];
+ const available=(await managerGet('/api/source-catalog')).items.map(s=>s.id);
  nativeSourceOrder=[...new Set([...(c.scrape_sources||[]),...available])].filter(s=>available.includes(s));nativeSourceEnabled=new Set(c.scrape_sources||[]);nativeFieldPriority=c.scrape_field_priority||{};
  openManager('内置来源配置',`<h3>来源与默认顺序</h3><p class="muted">启用需要的来源，使用上下按钮调整默认优先级。按编号类型选择适用来源；关闭的来源不会被字段择优重新启用。</p><div id="nativeSources"></div><h3 style="margin-top:32px">字段择优</h3><p class="muted">指定某个字段的首选来源；没有值时沿默认顺序继续补全。</p><div class="fields">${Object.entries(nativeFields).map(([key,label])=>`<label>${label}<select data-field-source="${key}" aria-label="${label}首选来源"></select></label>`).join('')}</div>`,`<button class="accent" onclick="saveScrapingOptions()">保存配置</button>`);
  renderNativeSources();refreshNativeFieldChoices(true);

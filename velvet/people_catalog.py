@@ -123,7 +123,7 @@ class PeopleCache:
 
     def run(self,names,force):
         try:
-            profiles=self.profiles();index=None;index_failed=False;remote_available=True
+            profiles=self.profiles();index=None;index_failed=False;remote_available=self.request is not None
             for name in names:
                 target=self.data/'actors'/(actor_key(name)+'.jpg')
                 old=profiles.get(name,{})
@@ -131,7 +131,7 @@ class PeopleCache:
                     self.state['processed']+=1;self.state['matched']+=int(target.exists());continue
                 try:profile=json.loads(old.get('profile') or '{}')
                 except ValueError:profile={}
-                origin=old.get('origin','');payload=None;download_failed=not remote_available
+                origin=old.get('origin','');payload=None;download_failed=self.request is not None and not remote_available
                 if remote_available:
                     try:
                         rows=self.request('actors?limit=20&search='+quote(name,safe='')).get('items',[])

@@ -70,7 +70,8 @@ SCAN_CANCEL=threading.Event();SYNC_CANCEL=threading.Event();DUP_CANCEL=threading
 DB=DATA/'library.db'; LOCK=threading.Lock(); TOKEN=secrets.token_urlsafe(32)
 STATUS={'running':False,'message':'准备就绪','processed':0,'added':0,'errors':0,'finished':False}
 BIND=RUNTIME.bind
-DEFAULT={'interval':300,'online':False,'provider':'','api_key':'','amane_url':'http://127.0.0.1:18000','amane_token':'','tag_aliases':{},'auto_scrape':True,'scrape_engine':'external','scrape_proxy':'','scrape_sources':['javbus','jav321','fc2','fc2club','fc2ppvdb','freejavbt','airav','xcity'],'scrape_field_priority':{}}
+from velvet.source_catalog import RECOMMENDED,transport_defaults
+DEFAULT={'interval':300,'online':False,'provider':'','api_key':'','amane_url':'http://127.0.0.1:18000','amane_token':'','tag_aliases':{},'auto_scrape':True,'scrape_engine':'builtin','scrape_proxy':'','scrape_sources':list(RECOMMENDED),'scrape_strategy':'auto','scrape_field_priority':{}}
 class Connection(sqlite3.Connection):
  def __enter__(self):
   DB_MUTEX.acquire()
@@ -84,7 +85,14 @@ class Connection(sqlite3.Connection):
 def db():
  c=sqlite3.connect(DB,timeout=30,factory=Connection);c.row_factory=sqlite3.Row;return c
 def config():
- try:return DEFAULT|json.loads((DATA/'settings.json').read_text('utf-8'))
+ try:
+  saved=json.loads((DATA/'settings.json').read_text('utf-8'))
+  if 'scrape_sources' in saved and 'scrape_strategy' not in saved:
+   old_defaults=['javbus','jav321','fc2','fc2club','fc2ppvdb','freejavbt','airav','xcity']
+   if saved['scrape_sources']==old_defaults and not saved.get('scrape_field_priority'):
+    saved.update(scrape_strategy='auto',scrape_sources=list(RECOMMENDED))
+   else:saved['scrape_strategy']='custom'
+  return DEFAULT|saved|{'scrape_engine':'builtin'}
  except (OSError,ValueError):return DEFAULT.copy()
 def library_config():
  cfg=config()
@@ -133,9 +141,10 @@ from velvet.artwork_store import ArtworkStore
 LIBRARIES=MediaLibraries(db)
 from velvet.directory_policy import DirectoryPolicy
 DIRECTORY_POLICY=DirectoryPolicy(db,LIBRARIES)
-SOURCES=SourceCatalog(lambda path:external_amane_request(path),config)
-NETWORK=NetworkChecks(config,lambda:external_amane_request('metadata?limit=1'),external_probe=lambda ids:external_amane_request('network/check',{'source_ids':ids} if ids else {}),external_sources=lambda:list(dict.fromkeys(s for route in SOURCES.snapshot()['upstream']['routes'].values() for s in route)))
-PEOPLE=PeopleCache(db,DATA,config,lambda path:external_amane_request(path),lambda url:actor_image_bytes(url))
+SOURCES=SourceCatalog(config)
+NETWORK=NetworkChecks(config)
+PEOPLE=PeopleCache(db,DATA,config,None,None)
+
 PORTRAITS=PortraitOverrides(db)
 CATEGORIES=FacetCatalog(db,library_config)
 CATEGORIES.filter_rows=LIBRARIES.filter_rows
@@ -160,18 +169,7 @@ def binary(name):
 
 def run(args,timeout=90):
  return subprocess.run(args,capture_output=True,timeout=timeout,creationflags=0x08000000 if os.name=='nt' else 0)
-# Keep PPV inside an FC2 token so it cannot become a standalone prefix.
-NUMBER_PATTERN=re.compile(
- r'(?i)(?<![a-z0-9])(?:FC2[-_ ]*(?:PPV[-_ ]*)?(\d{2,})(?![a-z0-9])'
- r'|(?!(?<=FC2[-_ ])PPV[-_ ])([a-z]{2,10})[-_ ](\d{2,7})(?!\d))'
-)
-
-def identify(stem):
- if stem.strip().casefold().startswith('video') and generic_name(stem):return ''
- match=NUMBER_PATTERN.search(stem)
- if not match:return ''
- article,prefix,number=match.groups()
- return 'FC2-'+article if article else prefix.upper()+'-'+number
+from velvet.catalog_number import candidates as number_candidates, identify, identify_path, inspect_path, work_directory
 from velvet.media_presentation import censorship,presentation,identity_presentation,projection_presentation,category_tags,source_metadata
 
 from velvet.resource_leases import ResourceLeases,ResourceBusy,path_resource,video_resources
@@ -216,7 +214,8 @@ def read_nfo(nfo):
 
 def identification_evidence(row):
  path=Path(row['path'])
- candidates={'filename':identify(path.stem),'directory':identify(path.parent.name),'nfo':None}
+ directory=work_directory(path)
+ candidates={'filename':identify(path.stem),'directory':identify(directory.name),'nfo':None}
  warning=''
  try:
   tree=read_nfo(path.with_suffix('.nfo'))
@@ -224,10 +223,11 @@ def identification_evidence(row):
  except (OSError,ValueError,ET.ParseError):
   warning='NFO 无法读取，请检查文件格式或权限'
  return {'code':row['code'],'locked':'code' in json.loads(row['locked_fields'] or '[]'),
-         'source':row['source'],'candidates':candidates,'warning':warning}
+         'source':row['source'],'candidates':candidates,'warning':warning,
+         'conflict':inspect_path(path).conflict,'alternatives':list(dict.fromkeys(number_candidates(path.stem)+number_candidates(directory.name)))}
 
 def read_metadata(p,nfo_path=None):
- result={'code':identify(p.stem) or identify(p.parent.name),'title':fallback_title(p),'source':'filename'}
+ result={'code':identify_path(p),'title':fallback_title(p),'source':'filename'}
  tree=read_nfo(nfo_path or p.with_suffix('.nfo'))
  if tree is not None:
   for target,tag in [('title','title'),('studio','studio'),('date','premiered'),('plot','plot'),('code','id')]:
@@ -299,7 +299,10 @@ VIEWER=ViewerCatalog(db,LIBRARIES,BROWSE)
 from velvet.movie_details import MovieDetails
 from velvet.discovery import Discovery
 MOVIE_DETAILS=MovieDetails(BROWSE,REVIEW)
-DISCOVERY=Discovery(db,BROWSE,config,halted=lambda:RESTORING.is_set() or SHUTTING_DOWN.is_set())
+from velvet.site_session import SiteSession,edge_executable
+from velvet.discovery_sources import SourceReader
+SITE_SESSION=SiteSession(DATA)
+DISCOVERY=Discovery(db,BROWSE,config,lookup=SourceReader(config,SITE_SESSION),halted=lambda:RESTORING.is_set() or SHUTTING_DOWN.is_set())
 
 def retag_all():
  with db() as c:
@@ -385,7 +388,7 @@ def scan(force=False,folder_path=None,automatic=False):
        err=[]
        try:meta=read_metadata(p)
        except Exception as e:
-        meta={'code':identify(p.stem) or identify(p.parent.name),'title':fallback_title(p),'source':'filename'};err.append('NFO 读取失败：'+str(e))
+        meta={'code':identify_path(p),'title':fallback_title(p),'source':'filename'};err.append('NFO 读取失败：'+str(e))
        if meta['source']!='nfo':
         try:meta.update(remote_metadata(meta['code']))
         except Exception as e:err.append('联网匹配失败：'+str(e))
@@ -450,69 +453,31 @@ POLL_LOCK=threading.Lock()
 POLL_OWNER=secrets.token_hex(16)
 BUILTIN_LOCK=threading.Lock()
 BUILTIN_ENGINES={}
+SCRAPE_FINISHED=threading.Event()
 
 def builtin_engine():
  from velvet.builtin_scraper import Engine
  with BUILTIN_LOCK:
   key=str(DATA)
   if key not in BUILTIN_ENGINES:
-   BUILTIN_ENGINES[key]=Engine(DATA,config);BUILTIN_ENGINES[key].leases=LEASES
+   BUILTIN_ENGINES[key]=Engine(DATA,config);BUILTIN_ENGINES[key].leases=LEASES;BUILTIN_ENGINES[key].sessions=SITE_SESSION;BUILTIN_ENGINES[key].finished=SCRAPE_FINISHED
   return BUILTIN_ENGINES[key]
-def amane_headers():
- cfg=config();token=cfg.get('amane_token','')
- if not token:
-  token_file=Path(os.environ.get('LOCALAPPDATA',''))/'Amane'/'token'
-  if not token_file.is_file():raise ValueError('请在设置中填写 Amane Token')
-  token=token_file.read_text('utf-8').strip()
- return {'Authorization':'Bearer '+token,'Content-Type':'application/json'}
-def amane_base():
- base=config()['amane_url'].rstrip('/');parsed=urlparse(base)
- if parsed.scheme not in ('http','https') or not parsed.hostname or parsed.username:raise ValueError('Amane 地址格式无效')
- if parsed.scheme=='http' and parsed.hostname not in ('127.0.0.1','localhost','::1'):raise ValueError('远程 Amane 请使用 HTTPS')
- return base
 def amane_request(path,data=None):
- if config().get('scrape_engine')=='builtin':return builtin_engine().request(path,data)
- return external_amane_request(path,data)
-
-def external_amane_request(path,data=None):
- req=Request(amane_base()+'/api/'+path,headers=amane_headers(),data=json.dumps(data).encode() if data is not None else None)
- try:
-  with urlopen(req,timeout=90 if path=='network/check' else 25) as r:return json.load(r)
- except HTTPError as e:
-  if e.code in (401,403):raise ValueError('Amane 认证失败，请检查 Token') from None
-  raise ValueError('Amane 接口错误 HTTP '+str(e.code)) from None
+ return builtin_engine().request(path,data)
 
 def cache_artwork(url,vid,art='poster',*,engine=None):
  if art not in ('poster','cover'):raise ValueError('图片类型无效')
  if not video_included(vid):return False
- # Use Amane's authenticated cached-resource endpoint, never fetch upstream URLs here.
  if not url:return False
  target=DATA/f'{vid}-{art}.jpg'
  with db() as c:old=c.execute('SELECT '+art+'_origin FROM videos WHERE id=?',(vid,)).fetchone()
  if old and old[0]==url and target.exists():return True
- if (engine or config().get('scrape_engine'))=='builtin':
-  with db() as c:snapshot=c.execute('SELECT amane_snapshot FROM videos WHERE id=?',(vid,)).fetchone()
-  referer=json.loads(snapshot[0] or '{}').get('source_url','') if snapshot else ''
-  ok=builtin_engine().cache_artwork(url,target,referer)
-  if ok:
-   with db() as c:c.execute('UPDATE videos SET '+art+'_origin=? WHERE id=?',(url,vid))
-  return ok
- parsed=urlparse(url)
- digest=parsed.path.rsplit('/',1)[-1] if parsed.path.startswith('/api/resources/') and re.fullmatch(r'[a-f0-9]{16}',parsed.path.rsplit('/',1)[-1]) else hashlib.sha256(url.encode()).hexdigest()[:16]
- req=Request(amane_base()+'/api/resources/'+digest,headers=amane_headers())
- try:
-  try:response=urlopen(req,timeout=15)
-  except HTTPError as e:
-   if e.code!=404 or urlparse(url).scheme not in ('http','https'):raise
-   response=urlopen(Request(amane_base()+'/api/resources/proxy?url='+quote(url,safe=''),headers=amane_headers()),timeout=40)
-  with response:
-   kind=response.headers.get('Content-Type','');payload=response.read(12_000_001)
-  if not kind.startswith('image/') or len(payload)>12_000_000:return False
-  if not (payload.startswith(b'\xff\xd8') or payload.startswith(b'\x89PNG') or payload.startswith(b'RIFF')):return False
-  tmp=DATA/f'{vid}-{art}.part';tmp.write_bytes(payload);tmp.replace(target)
+ with db() as c:snapshot=c.execute('SELECT amane_snapshot FROM videos WHERE id=?',(vid,)).fetchone()
+ referer=json.loads(snapshot[0] or '{}').get('source_url','') if snapshot else ''
+ ok=builtin_engine().cache_artwork(url,target,referer)
+ if ok:
   with db() as c:c.execute('UPDATE videos SET '+art+'_origin=? WHERE id=?',(url,vid))
-  return True
- except (OSError,ValueError):return False
+ return ok
 
 def cache_poster(url,vid):return cache_artwork(url,vid,'poster')
 
@@ -536,42 +501,17 @@ def replenish_cover(row):
  finally:AMANE_LOCK.release()
 
 def repair_source_metadata(code):
- if config().get('scrape_engine')=='builtin':
-  import asyncio
-  data,outcomes=asyncio.run(builtin_engine().fetch_async(code,independent=True))
-  if not data.get('field_sources') and outcomes:
-   raise ValueError('来源未能补全资料：'+', '.join(str(item.get('reason') or item['outcome']) for item in outcomes))
-  return data
- # Read external catalog entries without scheduling a full metadata refresh.
- offset=0
- while True:
-  result=external_amane_request('metadata?limit=200&offset='+str(offset))
-  items=result.get('items') or []
-  for item in items:
-   if str(item.get('number','')).upper()==code:return item
-  offset+=len(items)
-  if not items or offset>=int(result.get('total',offset)):return {}
+ import asyncio
+ data,outcomes=asyncio.run(builtin_engine().fetch_async(code,independent=True))
+ if not data.get('field_sources') and outcomes:
+  raise ValueError('来源未能补全资料：'+', '.join(str(item.get('reason') or item['outcome']) for item in outcomes))
+ return data
 
 from velvet.metadata_repair import MetadataRepair
 REPAIR=MetadataRepair(db,BROWSE,LIBRARIES,read_metadata,identify,repair_source_metadata,replenish_cover)
 
-def actor_image_bytes(url):
- parsed=urlparse(url);digest=parsed.path.rsplit('/',1)[-1]
- if parsed.path.startswith('/api/resources/') and re.fullmatch(r'[a-f0-9]{16}',digest):path='resources/'+digest
- else:path='resources/proxy?url='+quote(url,safe='')
- with urlopen(Request(amane_base()+'/api/'+path,headers=amane_headers()),timeout=25) as response:
-  payload=response.read(12_000_001)
-  if not response.headers.get('Content-Type','').startswith('image/'):raise ValueError('头像响应不是图片')
-  return payload
-
 def download_still(url,target,engine,referer):
- if engine=='builtin':return builtin_engine().cache_artwork(url,target,referer)
- from velvet.people_catalog import image_payload
- try:
-  payload=actor_image_bytes(url)
-  if not image_payload(payload):return False
-  temporary=target.with_suffix('.part');temporary.write_bytes(payload);temporary.replace(target);return True
- except (OSError,ValueError):return False
+ return builtin_engine().cache_artwork(url,target,referer)
 
 def sync_amane():
  lease=LEASES.try_acquire('sync')
@@ -661,7 +601,7 @@ def review_scrape_retry(job_ids):
  for ident in requested:
   job=jobs.get(ident)
   if job and job['code'] in available and job['latest_status'] in ('queued','running','submitting','cancelling'):active+=1
-  elif job and job['code'] in available and job['status']=='failed' and job['latest_id']==ident and job['engine']==engine and job['remote_id'] and job['remote_id']>0 and scrape_failure(job)['kind']=='retryable':ready.append(ident)
+  elif job and job['code'] in available and job['status']=='failed' and job['latest_id']==ident and job['engine'] in ('builtin','external') and job['remote_id'] and job['remote_id']>0 and scrape_failure(job)['kind']=='retryable':ready.append(ident)
   else:manual+=1
  return {'ready':ready,'active':active,'manual':manual}
 
@@ -673,7 +613,7 @@ def retry_scrape_jobs(job_ids,reviewed=False):
   if reviewed and review_scrape_retry(requested)['ready']!=requested:
    raise ValueError('任务状态或可重试范围已变化，请重新预览')
   with db() as c:
-   jobs=c.execute("SELECT j.code FROM scrape_jobs j WHERE j.id IN ("+','.join('?' for _ in requested)+") AND j.status='failed' AND j.remote_id>0 AND j.engine=? AND j.id=(SELECT MAX(later.id) FROM scrape_jobs later WHERE later.code=j.code)",(*requested,engine)).fetchall()
+   jobs=c.execute("SELECT j.code FROM scrape_jobs j WHERE j.id IN ("+','.join('?' for _ in requested)+") AND j.status='failed' AND j.remote_id>0 AND j.engine IN ('builtin','external') AND j.id=(SELECT MAX(later.id) FROM scrape_jobs later WHERE later.code=j.code)",tuple(requested)).fetchall()
    codes=[job['code'] for job in jobs]
    candidates=[dict(row) for row in c.execute("SELECT id,path,size,UPPER(TRIM(code)) AS code FROM videos WHERE missing=0 AND UPPER(TRIM(code)) IN ("+','.join('?' for _ in codes)+")",codes)] if codes else []
   available={row['code'] for row in LIBRARIES.filter_rows(candidates)}
@@ -727,7 +667,7 @@ def _poll_scrapes():
     except ValueError:return False
    found=next((t for t in entries if str(t.get('title','')).upper()==job['code'].upper() and recent(t)),None)
    if not found:
-    with db() as c:c.execute("UPDATE scrape_jobs SET status='failed',retry_kind='needs_review',error=? WHERE id=?",('远程提交结果未确认，请查看 Amane 后再决定重试',job['id']))
+    with db() as c:c.execute("UPDATE scrape_jobs SET status='failed',retry_kind='needs_review',error=? WHERE id=?",('提交结果未确认，请核对任务记录后重试',job['id']))
     continue
    remote_id=found['id']
    with db() as c:c.execute('UPDATE scrape_jobs SET remote_id=? WHERE id=?',(remote_id,job['id']))
@@ -738,44 +678,87 @@ def _poll_scrapes():
    continue
   result=remote.get('result') or {};details=[]
   for out in result.get('outcomes',[]):
-   if out.get('outcome')=='failed':
+   if out.get('outcome') in ('failed','waiting'):
     reason=str(out.get('reason','unknown'))
-    if reason=='login_required':reason+='（需要登录，请检查刮削中心的站点凭据）'
+    hint={'login_required':'请在站点凭据中登录或配置凭据','site_cooldown':'来源暂时退避，请稍后重试','session_busy':'站点登录窗口正在启动，请稍后重试','mirror_required':'需要配置本地 R18 镜像','mirror_unavailable':'请核对镜像连接与表结构'}.get(reason)
+    if hint:reason+='（'+hint+'）'
     details.append(str(out.get('site',''))+': '+reason)
    elif out.get('outcome')=='success':details.append(str(out.get('site',''))+': '+('缓存命中' if out.get('cached') else '获取成功'))
    elif out.get('outcome')=='not_found':details.append(str(out.get('site',''))+': 未匹配')
-  reasons=[x.get('reason') for x in result.get('outcomes',[]) if x.get('outcome')=='failed']
+  reasons=[x.get('reason') for x in result.get('outcomes',[]) if x.get('outcome') in ('failed','waiting')]
   outcomes=result.get('outcomes',[])
   retry=''
   if remote['status']=='failed':
-   if any(x in ('network','timeout','dns','rate_limited','server_error','proxy_unreachable') for x in reasons):retry='retryable'
+   if any(x in ('network','timeout','dns','rate_limited','server_error','proxy_unreachable','session_busy','site_cooldown') for x in reasons):retry='retryable'
    elif outcomes and all(x.get('outcome')=='not_found' for x in outcomes):retry='not_found'
    else:retry='needs_review'
   with db() as c:c.execute('UPDATE scrape_jobs SET status=?,error=?,details=?,updated=?,retry_kind=? WHERE id=?',(remote['status'],remote.get('error') or '', '; '.join(details),time.time(),retry,job['id']))
 
 AUTO_STATUS={'enabled':True,'message':'等待自动刮削','submitted':0}
-def auto_scrape_tick():
- enabled=bool(config().get('auto_scrape'));AUTO_STATUS['enabled']=enabled
- if not enabled:AUTO_STATUS['message']='自动刮削已暂停';return
+def start_metadata_refill():
+ # Refresh identification only for visible filename records. Snapshot/NFO and manual edits own their fields.
+ BROWSE.refresh()
+ updated=ambiguous=0
+ from velvet.catalog_number import NOISE
  with db() as c:
+  c.execute('BEGIN IMMEDIATE')
+  existing=catalog_record(c,'metadata_refill',0)
+  if existing:return {'started':False,'updated':0,'ambiguous':0}
+  rows=c.execute("""SELECT v.id,v.path,v.code,v.locked_fields FROM videos v
+   JOIN browse_projection p ON p.video_id=v.id AND p.visible=1
+   WHERE v.source='filename' AND v.missing=0 AND v.amane_id=0 AND v.manual=0""").fetchall()
+  for row in rows:
+   if 'code' in json.loads(row['locked_fields'] or '[]'):continue
+   decision=inspect_path(Path(row['path']))
+   code=decision.code;conflict=decision.conflict
+   if conflict:ambiguous+=1
+   stale_noise=not code and (row['code'] or '').partition('-')[0].casefold() in NOISE
+   if (code or conflict or stale_noise) and (row['code'] or '').upper()!=code.upper():
+    c.execute('UPDATE videos SET code=? WHERE id=?',(code,row['id']));updated+=1
+  save_record(c,'metadata_refill',time.time())
+ auto_scrape_tick()
+ return {'started':True,'updated':updated,'ambiguous':ambiguous}
+
+AUTO_SCRAPE_TICK_LOCK=threading.Lock()
+
+def auto_scrape_tick():
+ if not AUTO_SCRAPE_TICK_LOCK.acquire(False):return
+ try:_run_auto_scrape_tick()
+ finally:AUTO_SCRAPE_TICK_LOCK.release()
+
+def _run_auto_scrape_tick():
+ enabled=bool(config().get('auto_scrape'));AUTO_STATUS['enabled']=enabled
+ with db() as c:
+  refill=catalog_record(c,'metadata_refill',0)
+  if not enabled and not refill:AUTO_STATUS['message']='自动刮削已暂停';return
   active=c.execute("SELECT COUNT(*) FROM scrape_jobs WHERE status IN ('queued','running','submitting','cancelling')").fetchone()[0]
-  rows=c.execute("SELECT id,path,size,mtime,UPPER(code) AS code FROM videos WHERE missing=0 AND amane_id=0 AND code!='' ORDER BY id").fetchall()
+  if active>=3:AUTO_STATUS['message']='等待当前刮削任务完成';return
+  rows=c.execute("SELECT id,path,size,mtime,UPPER(code) AS code FROM videos WHERE missing=0 AND amane_id=0 AND source NOT IN ('online','nfo') AND code!='' ORDER BY id").fetchall()
   policies=LIBRARIES.policies()
   candidates=[];seen=set()
   for row in rows:
    owner=LIBRARIES.owner(row['path'],policies)
    policy=next((p for p in policies if p['path']==owner),None)
-   if policy and (policy['automation']!='scrape' or not Path(policy['path']).is_dir() or not LIBRARIES.included(row['path'],policy,row['size'] or 0) or (policy['settle_seconds'] and time.time()-(row['mtime'] or 0)<policy['settle_seconds'])):continue
+   if policy and ((not refill and policy['automation']!='scrape') or not Path(policy['path']).is_dir() or not LIBRARIES.included(row['path'],policy,row['size'] or 0) or (policy['settle_seconds'] and time.time()-(row['mtime'] or 0)<policy['settle_seconds'])):continue
    if not policy:continue
    code=row['code']
    if code in seen:continue
    seen.add(code)
    jobs=c.execute('SELECT status,created,retry_kind FROM scrape_jobs WHERE code=? ORDER BY id DESC',(code,)).fetchall()
+   if refill and jobs:
+    if jobs[0]['status'] in ('queued','running','submitting','cancelling','done') or jobs[0]['created']>=refill:continue
+    jobs=[]
    if jobs and (jobs[0]['retry_kind'] in ('needs_review','not_found') or jobs[0]['status'] in ('queued','running','submitting','cancelling','done','cancelled','canceled') or time.time()-jobs[0]['created']<86400 or len(jobs)>=3):continue
    candidates.append(row['id'])
- if active>=3:AUTO_STATUS['message']='等待当前刮削任务完成';return
- batch=candidates[:min(2,3-active)]
- if not batch:AUTO_STATUS['message']='暂无可提交的编号（失败项 24 小时后重试，最多 3 次）';return
+   if len(candidates)>=min(2,3-active):break
+ batch=candidates
+ if not batch:
+  if refill and active:
+   AUTO_STATUS['message']='正在等待已提交任务结束';return
+  if refill:
+   with db() as c:save_record(c,'metadata_refill',0)
+  AUTO_STATUS['message']='本次补全已完成' if refill else '暂无可提交的编号'
+  return
  result=submit_scrapes(batch,use_cache=True);AUTO_STATUS['submitted']+=result['submitted'];AUTO_STATUS['message']='已自动提交 '+str(result['submitted'])+' 个编号'
 
 DUP_STATUS={'running':False,'processed':0,'total':0,'errors':0,'message':'尚未检测'}
@@ -888,7 +871,7 @@ def background_sync():
  except Exception as e:AMANE_STATUS.update(connected=False,message=str(e)[:200])
 
 def amane_watcher():
- last=0;auto_last=0
+ last=0;auto_last=0;completed=False
  while True:
   if RESTORING.is_set() or SHUTTING_DOWN.is_set():time.sleep(1);continue
   try:
@@ -902,17 +885,20 @@ def amane_watcher():
   for engine in BUILTIN_ENGINES.values():engine.start()
   if time.time()-last>=60 and not AMANE_LOCK.locked():
    threading.Thread(target=background_sync,daemon=True).start();last=time.time()
-  if time.time()-auto_last>=60:
-   try:DISCOVERY.tick()
-   except sqlite3.OperationalError:pass
+  due=time.time()-auto_last>=60
+  if completed or due:
    try:auto_scrape_tick()
    except Exception as e:AUTO_STATUS['message']='自动刮削等待连接：'+str(e)[:150]
+  if due:
+   try:DISCOVERY.tick()
+   except sqlite3.OperationalError:pass
    try:
     if not LOCK.locked():
      with LEASES.hold('automatic-review',resources=['metadata']):REVIEW.auto_tick()
    except Exception:pass
    auto_last=time.time()
-  time.sleep(15)
+  completed=SCRAPE_FINISHED.wait(15)
+  if completed:SCRAPE_FINISHED.clear()
 
 def watcher():
  while True:
@@ -1023,7 +1009,7 @@ def scrape_job_page(query):
    for job in jobs:
     job['failure']=scrape_failure(job) if job['status']=='failed' else None
     if (job['failure'] and job['failure']['kind']=='retryable' and job['remote_id']
-        and job['remote_id']>0 and job['engine']==engine and job['latest']):
+        and job['remote_id']>0 and job['engine'] in ('builtin','external') and job['latest']):
      eligible_ids.add(job['id']);eligible_codes.add(job['code'])
    available=available_scrape_codes(c,eligible_codes)
    for job in jobs:
@@ -1253,8 +1239,8 @@ class Handler(BaseHTTPRequestHandler):
     with db() as c:return self.send(REVIEW.snapshot(LIBRARIES.filter_rows([dict(r) for r in c.execute('SELECT * FROM videos')]),CORE.hierarchy()))
    if path=='/api/network':return self.send(NETWORK.status())
    if path=='/api/scrape-sites':
-    options=config().get('scrape_site_config',{})
-    return self.send({'items':[{'id':source,'base_url':options.get(source,{}).get('base_url',''),'timeout':options.get(source,{}).get('timeout',20),'retries':options.get(source,{}).get('retries',1),'cookie_configured':bool(options.get(source,{}).get('cookie'))} for source in NATIVE_SOURCES]})
+    cfg=config();options=cfg.get('scrape_site_config',{});defaults=transport_defaults(cfg)
+    return self.send({'items':[{'id':source,'base_url':options.get(source,{}).get('base_url',''),'timeout':options.get(source,{}).get('timeout',defaults['timeout']),'retries':options.get(source,{}).get('retries',defaults['retries']),'browser_login':source=='javdb' and not NAS and self.lan_sessions() is None and bool(edge_executable()),'session_enabled':source=='javdb' and SITE_SESSION.enabled,'token_configured':bool(options.get(source,{}).get('api_token')),'cookie_configured':bool(options.get(source,{}).get('cookie'))} for source in NATIVE_SOURCES]})
    if path.startswith('/api/video-artwork/'):
     row=self.video(path.rsplit('/',1)[-1]);return self.send(ARTWORK.manifest(row['id']))
    if path=='/api/source-catalog':return self.send(SOURCES.snapshot(refresh=parse_qs(urlparse(self.path).query).get('refresh')==['1']))
@@ -1696,16 +1682,36 @@ class Handler(BaseHTTPRequestHandler):
     REVIEW.set_auto(False);REVIEW.stop();return self.send({'ok':True})
    elif path=='/api/file-review/resume':
     REVIEW.resume();return self.send({'ok':True})
+   elif path=='/api/scrape/recommended':
+    cfg=config();cfg.update(scrape_sources=list(RECOMMENDED),scrape_strategy='auto')
+    (DATA/'settings.json').write_text(json.dumps(cfg,ensure_ascii=False,indent=2),'utf-8')
+    return self.send({'ok':True})
+   elif path=='/api/scrape/refill':return self.send(start_metadata_refill())
+   elif path=='/api/scrape-sites/login':
+    if NAS or self.lan_sessions() is not None or self.client_address[0] not in ('127.0.0.1','::1'):return self.send({},status=403)
+    if a.get('source')!='javdb':raise ValueError('此站点不支持浏览器登录')
+    if a.get('disable') is True:SITE_SESSION.disable()
+    else:
+     if config().get('scrape_site_config',{}).get('javdb',{}).get('base_url','').rstrip('/') not in ('','https://javdb.com'):raise ValueError('请先恢复 JavDB 默认站点地址')
+     SITE_SESSION.login(config().get('scrape_proxy',''))
+    return self.send({'ok':True})
    elif path=='/api/scrape-sites':
     source=a.get('source')
     if source not in NATIVE_SOURCES:raise ValueError('未知内置来源')
-    timeout=a.get('timeout',20);retries=a.get('retries',1);base=str(a.get('base_url','')).strip().rstrip('/');cookie=a.get('cookie','')
+    cfg=config();defaults=transport_defaults(cfg)
+    timeout=a.get('timeout',defaults['timeout']);retries=a.get('retries',defaults['retries']);base=str(a.get('base_url','')).strip().rstrip('/');cookie=a.get('cookie','')
     if type(timeout) is not int or not 5<=timeout<=60 or type(retries) is not int or not 0<=retries<=2:raise ValueError('超时应为 5–60 秒，重试为 0–2 次')
     if base:
      parsed=urlparse(base)
      if parsed.scheme!='https' or not parsed.hostname or parsed.username or parsed.query or parsed.fragment:raise ValueError('来源地址必须为无凭据的 HTTPS 地址')
     if not isinstance(cookie,str) or len(cookie)>16000 or '\n' in cookie or '\r' in cookie or not cookie.isascii():raise ValueError('Cookie 格式无效')
-    cfg=config();options=cfg.setdefault('scrape_site_config',{}).setdefault(source,{})
+    options=cfg.setdefault('scrape_site_config',{}).setdefault(source,{})
+    if source=='theporndb':
+     if base and base.rstrip('/')!='https://theporndb.net/graphql':raise ValueError('ThePornDB 使用官方 API 地址')
+     api_token=a.get('api_token','')
+     if not isinstance(api_token,str) or len(api_token)>4096 or not api_token.isascii() or any(ch.isspace() for ch in api_token):raise ValueError('API Token 格式无效')
+     if api_token:options['api_token']=api_token
+     if a.get('clear_api_token'):options.pop('api_token',None)
     options.update(base_url=base,timeout=timeout,retries=retries)
     if cookie:options['cookie']=cookie
     if a.get('clear_cookie'):options.pop('cookie',None)
@@ -1752,7 +1758,7 @@ class Handler(BaseHTTPRequestHandler):
     if not isinstance(sources,list) or not sources or len(sources)>len(NATIVE_SOURCES) or any(not isinstance(s,str) or s not in NATIVE_SOURCES for s in sources) or len(set(sources))!=len(sources):raise ValueError('请选择至少一个有效内置来源')
     allowed={'title','actors','tags','studio','release','plot','poster_urls','thumb_urls','runtime','series','directors','publisher'}
     if not isinstance(priority,dict) or any(k not in allowed or not isinstance(v,list) or len(v)>len(NATIVE_SOURCES) or any(s not in sources for s in v) for k,v in priority.items()):raise ValueError('字段优先级应为字段到已启用来源列表的对象')
-    cfg=config();cfg.update(scrape_sources=sources,scrape_field_priority=priority)
+    cfg=config();cfg.update(scrape_sources=sources,scrape_field_priority=priority,scrape_strategy='custom')
     (DATA/'settings.json').write_text(json.dumps(cfg,ensure_ascii=False,indent=2),'utf-8')
     return self.send({'ok':True})
    elif path=='/api/pick-folder':
@@ -1913,24 +1919,13 @@ class Handler(BaseHTTPRequestHandler):
    elif path=='/api/unlock':
     with db() as c:c.execute('UPDATE videos SET locked_fields=?,manual=0 WHERE id=?',('[]',int(a['id'])))
    elif path=='/api/amane-settings':
-    cfg=config();engine=a.get('engine',cfg.get('scrape_engine','external'))
-    if engine not in ('builtin','external'):raise ValueError('未知刮削引擎')
-    if engine!=cfg.get('scrape_engine','external'):
-     if AMANE_LOCK.locked() or ARTWORK.status['running']:raise ValueError('请等待资料与图片同步完成，或在任务中心取消同步后再切换引擎')
-     with db() as c:
-      if c.execute("SELECT 1 FROM scrape_jobs WHERE status IN ('queued','running','submitting','cancelling')").fetchone():raise ValueError('请先完成或取消当前刮削任务，再切换引擎')
-     if engine=='builtin':
-      from velvet.builtin_scraper import source_types
-      source_types()
+    cfg=config()
+    if a.get('engine','builtin')!='builtin':raise ValueError('当前版本使用 Velvet 内置刮削')
     proxy=str(a.get('proxy',cfg.get('scrape_proxy',''))).strip()
     if proxy:
      proxy_url=urlparse(proxy)
      if proxy_url.scheme not in ('http','https') or not proxy_url.hostname or proxy_url.username:raise ValueError('请填写无用户名密码的 HTTP 代理地址')
-    cfg['scrape_engine']=engine;cfg['scrape_proxy']=proxy;cfg['amane_url']=str(a.get('url',cfg['amane_url'])).rstrip('/')
-    parsed=urlparse(cfg['amane_url'])
-    if parsed.scheme not in ('http','https') or not parsed.hostname or parsed.username:raise ValueError('服务地址无效')
-    if parsed.scheme=='http' and parsed.hostname not in ('127.0.0.1','localhost','::1'):raise ValueError('远程连接需要 HTTPS')
-    if a.get('token'):cfg['amane_token']=str(a['token'])
+    cfg['scrape_proxy']=proxy
     aliases=a.get('aliases',GOVERNANCE.tag_config()['aliases'])
     if not isinstance(aliases,dict) or not all(isinstance(k,str) and isinstance(v,str) for k,v in aliases.items()):raise ValueError('别名应为 JSON 对象')
     cfg['tag_aliases']=aliases
@@ -2047,7 +2042,7 @@ def inventory_metadata(path):
   shared=path.parent/'movie.nfo'
   use_shared=shared.is_file() and not path.with_suffix('.nfo').is_file() and sum(p.suffix.lower() in {'.mp4','.mkv','.avi','.mov','.wmv','.m4v','.ts','.webm','.mpeg','.mpg','.flv'} for p in path.parent.iterdir())==1
   local=read_metadata(path,shared if use_shared else None)
- except Exception as error:local={'title':fallback_title(path),'code':identify(path.stem) or identify(path.parent.name),'source':'filename','metadata_warning':type(error).__name__}
+ except Exception as error:local={'title':fallback_title(path),'code':identify_path(path),'source':'filename','metadata_warning':type(error).__name__}
  candidates={'filename':path.stem,'directory':path.parent.name,'nfo':local.get('title') if local.get('source')=='nfo' else None}
  with db() as c:row=c.execute('SELECT * FROM videos WHERE path=?',(str(path),)).fetchone()
  if row:

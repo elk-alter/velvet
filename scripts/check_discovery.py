@@ -33,7 +33,8 @@ with tempfile.TemporaryDirectory(prefix='velvet-discovery-') as directory:
     media = root / 'media'
     media.mkdir()
     app.LIBRARIES.save({'path': str(media), 'name': 'Synthetic', 'automation': 'off'})
-    path = media / 'DEMO-101.mp4'
+    path = media / 'DEMO-777' / 'DEMO-101.mp4'
+    path.parent.mkdir()
     path.write_bytes(b'synthetic')
     with app.db() as c:
         snapshot = {'series': 'Sample Series', 'raw': {'javbus': {'source_url': 'https://www.javbus.com/DEMO-101'}}}

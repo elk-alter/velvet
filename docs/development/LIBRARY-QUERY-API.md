@@ -110,3 +110,10 @@ next是当前版本中紧邻的下一可见分段{id,missing}或null，不依赖
 - `GET /api/playback-info?id=` 返回文件的 `state`、媒体类型、可用字幕标识和本机播放能力。浏览器判断格式可播性，媒体流继续走 `/media/` 的 Range 请求。
 - `GET /api/playback-subtitle?id=&track=srt|vtt` 仅按当前片库内文件发现同名相邻字幕。输出 UTF-8 WebVTT，单个字幕上限 2 MB。
 - `POST /api/amane-retry-preview` 接受最多 50 个任务 ID，返回 `ready`、`active`、`manual`。重试写接口传 `reviewed:true` 时重新核验整批有效范围。
+
+## Beta.7 内置刮削
+
+- `POST /api/scrape/refill` 开始或复用一次补全，响应包含 `started`、本轮修订的文件数 `updated` 和需核对的冲突数 `ambiguous`。长期自动刮削策略单独保存。
+- `POST /api/scrape/recommended` 恢复推荐来源和按编号选源策略。
+- `GET /api/identification/{id}` 保留文件名、目录、NFO、当前值及锁定标志，另返回 `conflict` 和可供选择的 `alternatives`。应用候选仍须通过既有编辑接口保存。
+- `GET /api/scrape-sites` 返回配置状态。`POST /api/scrape-sites/login` 接受 `source: "javdb"` 及可选 `disable: true`，仅供 Windows 本机管理入口调用。常规站点参数沿用 `POST /api/scrape-sites`，敏感字段仅写入。

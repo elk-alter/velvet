@@ -1,6 +1,7 @@
 """Small Python 3.10 host for the attributed Amane source adapters."""
 import asyncio
 import re
+import json
 import socket
 import ssl
 import datetime
@@ -12,6 +13,20 @@ from urllib.parse import urlparse
 
 
 class SiteName:
+    AVBASE = 'avbase'
+    AVSOX = 'avsox'
+    DAHLIA = 'dahlia'
+    DMM = 'dmm'
+    FALENO = 'faleno'
+    GETCHU = 'getchu'
+    GIGA = 'giga'
+    IQQTV = 'iqqtv'
+    KIN8 = 'kin8'
+    MGSTAGE = 'mgstage'
+    OFFICIAL = 'official'
+    PRESTIGE = 'prestige'
+    R18DEV = 'r18dev'
+    THEPORNDB = 'theporndb'
     JAV321 = 'jav321'
     JAVBUS = 'javbus'
     FC2 = 'fc2'
@@ -39,23 +54,28 @@ class FilmActor:
 @dataclass
 class WesternNumber:
     alternate: str
+    studio: str
+    date: str
 
 
 def parse_western_number(number):
     match=re.fullmatch(r'(.+?)([._-])(\d{2}|\d{4})([._-])(\d{2})([._-])(\d{2})',number)
     if not match:return None
     studio,sep,year,sep2,month,sep3,day=match.groups()
-    try:datetime.date(int(year) if len(year)==4 else 2000+int(year),int(month),int(day))
+    try:date=datetime.date(int(year) if len(year)==4 else 2000+int(year),int(month),int(day))
     except ValueError:return None
-    return WesternNumber(studio+sep+(year[2:] if len(year)==4 else '20'+year)+sep2+month+sep3+day)
+    return WesternNumber(studio+sep+(year[2:] if len(year)==4 else '20'+year)+sep2+month+sep3+day, re.sub(r"[^a-z0-9]", "",studio.casefold()),date.isoformat())
 
 
 class FailureReason:
+    PARSE_ERROR = 'parse_error'
+    AGE_VERIFICATION = 'age_verification'
+    API_ERROR = 'api_error'
     LOGIN_REQUIRED = 'login_required'
 
 
 class SourceError(ValueError):
-    def __init__(self,reason,**kwargs):
+    def __init__(self,reason,*args,**kwargs):
         self.reason=reason
         super().__init__(reason)
 
@@ -67,15 +87,20 @@ class CrawlerProfile:
     cookies: dict = None
     headers: dict = None
     same_origin_referer: bool = False
+    urls: list | None = None
+    traits: frozenset = frozenset()
 
 
 @dataclass
 class SearchQuery:
     number: str
+    content_type: str | None = None
+    file_hash: str | None = None
+    partial_result: object = None
 
 
 class FetchOptions:
-    pass
+    language=None
 
 
 class MediaMetadata:
@@ -101,6 +126,9 @@ def extract_all_texts(html, *xpaths):
 
 
 def fold_number(value):
+    value=re.sub(r'^(\d{6})_(\d{2,4})$',r'\1-\2',value)
+    kin=re.fullmatch(r'kin8(?:tengoku)?[-_ ]?(\d{1,4})',value,re.I)
+    if kin:return 'kin8'+kin[1].zfill(4)
     folded = re.sub(r'[-\s]', '', value).casefold()
     return re.sub(r'^fc2(?:ppv)?(?=\d+$)', 'fc2', folded)
 
@@ -151,13 +179,14 @@ class SourceRedirect(HTTPRedirectHandler):
         return redirected
 
 
-def fetch_bytes(url, proxy='', headers=None, limit=8_000_000, with_status=False,timeout=20):
+def fetch_bytes(url, proxy='', headers=None, limit=8_000_000, with_status=False,timeout=20,body=None,jar=None):
     parsed = urlparse(url)
     if parsed.scheme != 'https' or not parsed.hostname or parsed.username:
         raise RequestError('来源资源必须使用 HTTPS')
-    opener = build_opener(ProxyHandler({'http': proxy, 'https': proxy} if proxy else {}),SourceRedirect())
+    from urllib.request import HTTPCookieProcessor
+    opener = build_opener(*([HTTPCookieProcessor(jar)] if jar is not None else []),ProxyHandler({'http': proxy, 'https': proxy} if proxy else {}),SourceRedirect())
     try:
-        with opener.open(Request(url, headers=headers or {}), timeout=timeout) as response:
+        with opener.open(Request(url, data=body,headers=headers or {}), timeout=timeout) as response:
             payload = response.read(limit + 1)
             if len(payload) > limit:
                 raise RequestError('来源响应超过大小限制')
@@ -182,6 +211,8 @@ class HttpClient:
     def __init__(self, proxy='', options=None,source_url=''):
         self.proxy = proxy
         self.options=options or {};self.host=urlparse(source_url).hostname
+        from http.cookiejar import CookieJar
+        self.jar=CookieJar() if self.host=='avsox.click' else None
 
     async def get_html(self, url, cookies=None, headers=None):
         request_headers = {'User-Agent': 'Mozilla/5.0', **(headers or {})}
@@ -190,7 +221,7 @@ class HttpClient:
         if self.options.get('cookie') and urlparse(url).hostname==self.host:request_headers['Cookie']=self.options['cookie']
         for attempt in range(int(self.options.get('retries',1))+1):
             try:
-                body, _ = await asyncio.to_thread(fetch_bytes, url, self.proxy, request_headers,timeout=int(self.options.get('timeout',20)))
+                body, _ = await asyncio.to_thread(fetch_bytes, url, self.proxy, request_headers,timeout=int(self.options.get('timeout',20)),**({'jar':self.jar} if self.jar is not None else {}))
                 break
             except RequestError as exc:
                 if attempt>=int(self.options.get('retries',1)) or exc.reason not in ('network','timeout','dns','rate_limited','server_error'):raise
@@ -201,6 +232,20 @@ class HttpClient:
             raise RequestError('来源页面无法用于刮削', reason=reason)
         return text
 
+
+    async def get_json(self,url,headers=None,**kwargs):
+        return json.loads(await self.get_html(url,headers=headers,**kwargs))
+
+    async def post_json(self,url,*,json,headers=None,**kwargs):
+        import json as codec
+        fields={'Content-Type':'application/json','User-Agent':'Mozilla/5.0',**(headers or {})}
+        if self.options.get('cookie') and urlparse(url).hostname==self.host:
+            fields['Cookie']=self.options['cookie']
+        payload,_=await asyncio.to_thread(fetch_bytes,url,self.proxy,fields,body=codec.dumps(json).encode(),
+                                           timeout=int(self.options.get('timeout',20)),jar=self.jar)
+        reason=classify_block(payload.decode('utf8','replace'))
+        if reason:raise RequestError('来源限制访问',reason=reason)
+        return codec.loads(payload)
 
 class Crawler:
     @staticmethod

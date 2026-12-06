@@ -37,6 +37,7 @@ class LeaseTests(unittest.TestCase):
             release(owner)
 
         with (patch.object(app,'time',SimpleNamespace(time=time.time,sleep=end_cycle)),
+              patch.object(app.SCRAPE_FINISHED,'wait',side_effect=end_cycle),
               patch.object(app,'background_sync'),patch.object(app,'auto_scrape_tick'),
               patch.object(app.REVIEW,'resume'),patch.object(app.REVIEW,'auto_tick'),
               patch.object(app.LEASES,'release',side_effect=failed_release)):

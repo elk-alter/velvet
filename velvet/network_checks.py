@@ -9,12 +9,33 @@ import time
 from .scrapers.compat import fetch_bytes, RequestError
 from .scrapers.block import classify_block
 
-CATALOG = {'javbus': 'https://www.javbus.com', 'jav321': 'https://www.jav321.com', 'fc2': 'https://adult.contents.fc2.com','fc2club':'https://fc2club.top','fc2ppvdb':'https://fc2ppvdb.com','freejavbt':'https://freejavbt.com','airav':'https://airav.io','xcity':'https://xcity.jp','javdb':'https://javdb.com','javlibrary':'https://www.javlibrary.com'}
+from .source_catalog import CATALOG as SOURCES
+CATALOG = {s['id']:s['url'] for s in SOURCES}
 
 
 def probe(source, proxy, transport=fetch_bytes,site_options=None):
     if source not in CATALOG:
         return {'source_id': source, 'status': 'skipped', 'reason': 'unknown_source', 'elapsed_ms': None}
+    if source=='r18dev':
+        return {'source_id':source,'status':'skipped','reason':'local_mirror','elapsed_ms':None}
+    if source=='official':
+        return {'source_id':source,'status':'skipped','reason':'depends_on_studio','elapsed_ms':None}
+    if source=='theporndb':
+        if not (site_options or {}).get('api_token'):
+            return {'source_id':source,'status':'skipped','reason':'login_required','elapsed_ms':None}
+        from .scrapers.compat import HttpClient
+        import asyncio
+        start=time.monotonic()
+        try:
+            payload=asyncio.run(HttpClient(proxy,site_options,CATALOG[source]).post_json(CATALOG[source],
+                json={'query':'query { findScene(id: "0") { id } }'},
+                headers={'Authorization':'Bearer '+site_options['api_token']}))
+            ok=isinstance(payload,dict) and 'data' in payload and not payload.get('errors')
+            return {'source_id':source,'status':'ok' if ok else 'failed','reason':'' if ok else 'api_error',
+                    'elapsed_ms':round((time.monotonic()-start)*1000)}
+        except (ValueError,OSError) as error:
+            return {'source_id':source,'status':'failed','reason':getattr(error,'reason','api_error'),
+                    'elapsed_ms':round((time.monotonic()-start)*1000)}
     start = time.monotonic()
     options=site_options or {};url=options.get('base_url') or CATALOG[source]
     result = {'source_id': source, 'url': url, 'status': 'ok', 'reason': '', 'http_status': None}
@@ -39,11 +60,8 @@ def probe(source, proxy, transport=fetch_bytes,site_options=None):
 
 
 class NetworkChecks:
-    def __init__(self, config, external_check=None, external_probe=None, external_sources=None):
-        self.config = config
-        self.external_check = external_check
-        self.external_probe = external_probe
-        self.external_sources = external_sources
+    def __init__(self,config):
+        self.config=config
         self.lock = threading.Lock()
         self.state = {'running': False, 'checked_at': None, 'items': [], 'engine': None, 'proxy_enabled': False}
 
@@ -55,10 +73,9 @@ class NetworkChecks:
         if sources is not None and (not isinstance(sources, list) or len(sources) > 64 or not all(isinstance(s, str) and len(s) < 100 for s in sources)):
             raise ValueError('来源列表格式无效')
         cfg = self.config()
-        engine = cfg.get('scrape_engine', 'external')
-        enabled = cfg.get('scrape_sources', list(CATALOG))
-        ids = list(dict.fromkeys(sources if sources is not None else enabled)) if engine == 'builtin' else list(dict.fromkeys(sources if sources is not None else (self.external_sources() if self.external_sources else ['amane'])))
-        if engine=='external' and not ids:ids=['amane']
+        engine='builtin'
+        enabled=cfg.get('scrape_sources',list(CATALOG))
+        ids=list(dict.fromkeys(sources if sources is not None else enabled))
         with self.lock:
             if self.state['running']:
                 return False
@@ -68,28 +85,7 @@ class NetworkChecks:
         return True
 
     def run(self, ids, enabled, cfg):
-        if cfg.get('scrape_engine','external')=='external' and self.external_probe and ids!=['amane']:
-            try:
-                report=self.external_probe(ids)
-                items=report.get('items',[])
-                mapped={row['source_id']: {'source_id':row['source_id'],'status':row.get('status','failed'),'reason':row.get('reason') or row.get('skip_reason') or '', 'http_status':row.get('http_status'),'elapsed_ms':row.get('elapsed_ms'),'url':row.get('url','')} for row in items if row.get('source_id') in ids}
-                results=[mapped.get(source,{'source_id':source,'status':'skipped','reason':'unknown_source','elapsed_ms':None}) for source in ids]
-                with self.lock:self.state['items']=results
-            except Exception:
-                with self.lock:self.state['items']=[{'source_id':source,'status':'failed','reason':'service_unavailable','elapsed_ms':None} for source in ids or ['amane']]
-            finally:
-                with self.lock:self.state.update(running=False,checked_at=time.time())
-            return
         def check(source):
-            if cfg.get('scrape_engine', 'external') == 'external':
-                start = time.monotonic()
-                try:
-                    if self.external_check is None:
-                        raise ValueError('not configured')
-                    self.external_check()
-                    return {'source_id': 'amane', 'status': 'ok', 'reason': '', 'elapsed_ms': round((time.monotonic()-start)*1000)}
-                except Exception:
-                    return {'source_id': 'amane', 'status': 'failed', 'reason': 'service_unavailable', 'elapsed_ms': round((time.monotonic()-start)*1000)}
             if source in CATALOG and source not in enabled:
                 return {'source_id': source, 'status': 'skipped', 'reason': 'disabled', 'elapsed_ms': None}
             if source not in CATALOG:

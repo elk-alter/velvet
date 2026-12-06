@@ -45,6 +45,20 @@ async function loadIdentification(){
   if(request.signal.aborted||generation!==detailGeneration||!editor.open)return;
   const {filename,directory,nfo}=result.candidates;
   identification.textContent=`当前编号：${result.code||'未识别'}${result.locked?'（已锁定）':''} · 文件名：${filename||'无'} · 父目录：${directory||'无'} · NFO：${nfo||'无'}${result.warning?' · '+result.warning:''}。修改编号并保存后会锁定。`;
+  if(result.conflict){
+   const choices=document.createElement('span');choices.className='row';
+   choices.append('编号有冲突，请选择后保存');
+   for(const code of result.alternatives){
+    const button=document.createElement('button');
+    button.type='button';button.textContent=code;
+    button.onclick=()=>{
+     const field=$('edit_code');field.value=code;
+     field.dispatchEvent(new Event('input',{bubbles:true}));field.focus();
+    };
+    choices.append(button);
+   }
+   identification.append(choices);
+  }
  }catch(error){if(!request.signal.aborted&&generation===detailGeneration)identification.textContent='暂时无法读取编号识别依据，仍可手动填写编号。'}
 }
 const imageDialog=document.createElement('dialog');imageDialog.id='artworkLightbox';imageDialog.setAttribute('aria-labelledby','artworkLightboxTitle');imageDialog.innerHTML=workflowHeader('artworkLightboxTitle','图片预览','closeArtworkLightbox()')+'<div class="dialogBody"><img id="artworkLightboxImage" alt=""></div><div class="lightboxNav"><button onclick="moveArtwork(-1)" aria-label="上一张">← 上一张</button><button onclick="moveArtwork(1)" aria-label="下一张">下一张 →</button></div>';document.body.append(imageDialog);

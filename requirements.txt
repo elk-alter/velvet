@@ -1,2 +1,6 @@
-# Optional for builtin metadata scraping. External Amane mode needs no pip dependencies.
+# Metadata parsing, optional mirror access, and the Windows site sign-in window.
 parsel>=1.9,<2
+
+pydantic>=2.6,<3
+psycopg[binary]>=3.1,<4
+playwright>=1.50,<2; sys_platform == "win32"

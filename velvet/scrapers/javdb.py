@@ -2,7 +2,7 @@
 # Adapted from sqzw-x/amane @ 99369d2; imports use Velvet host.
 from .compat import (ActorGender, SiteName, Crawler, CrawlerProfile, FetchOptions,
     MediaMetadata, SearchQuery, FilmActor, film_actors, extract_text, extract_all_texts,
-    parse_western_number, select_number_index, SourceError, FailureReason)
+    number_variants, parse_western_number, select_number_index, SourceError, FailureReason)
 import re
 from urllib.parse import quote, urljoin
 
@@ -53,7 +53,7 @@ class JavDBCrawler(Crawler):
         年份写法并存, 检索词只命中其中一套, 因此未命中时用另一种写法再检索一次.
         """
         number = query.number
-        terms = [number]
+        terms = list(number_variants(number))
         western = parse_western_number(number)
         if western is not None and western.alternate != number:
             terms.append(western.alternate)
@@ -72,9 +72,9 @@ class JavDBCrawler(Crawler):
 
         candidates = [
             (href, found)
-            for item in html.xpath("//a[@class='box']")
+            for item in html.css('a.box')
             if (href := extract_text(item, "@href"))
-            and (found := extract_text(item, "div[@class='video-title']/strong/text()"))
+            and (found := (item.css('div.video-title strong::text').get() or '').strip())
         ]
         index = select_number_index([found for _, found in candidates], number)
         return urljoin(self.base_url, candidates[index][0]) if index is not None else None

@@ -60,7 +60,8 @@ def parse_listing(site,text,base):
 
 
 class SourceReader:
-    def __init__(self,config):
+    def __init__(self,config,sessions=None):
+        self.sessions=sessions
         self.config=config
 
     def __call__(self,site,follow,anchors,link):
@@ -76,13 +77,18 @@ class SourceReader:
             raise ValueError('来源暂不可读，请检查站点设置') from None
 
     async def read(self,site,follow,anchors,link):
-        from parsel import Selector
-        from .scrapers.javbus import JavBusCrawler
-        from .scrapers.javdb import JavDBCrawler,reject_login_page
         cfg=self.config()
         options=cfg.get('scrape_site_config',{}).get(site,{})
         base=(options.get('base_url') or BASES[site]).rstrip('/')
-        client=HttpClient(cfg.get('scrape_proxy',''),options,base)
+        if self.sessions:
+            async with self.sessions.client(site,cfg.get('scrape_proxy',''),options,base) as client:
+                return await self.collect(site,follow,anchors,link,base,client)
+        return await self.collect(site,follow,anchors,link,base,HttpClient(cfg.get('scrape_proxy',''),options,base))
+
+    async def collect(self,site,follow,anchors,link,base,client):
+        from parsel import Selector
+        from .scrapers.javbus import JavBusCrawler
+        from .scrapers.javdb import JavDBCrawler,reject_login_page
         crawler=(JavBusCrawler if site=='javbus' else JavDBCrawler)(client)
         crawler.base_url=base
         async def fetch(url):

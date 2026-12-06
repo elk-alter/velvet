@@ -1,5 +1,11 @@
 # 测试与验证规范
 
+## Beta.7 编号和内置刮削
+
+运行 `python -m unittest tests.test_native_workflow tests.test_native_adapter_fixtures tests.test_source_catalog tests.test_library_query` 校验编号、解析、路由及一键补全。Windows 上执行 `python scripts/check_site_login.py`，用隔离 Edge 配置和本机合成站点验证打开会话、关闭窗口后复用及停用。两种宽度的管理入口由 `python scripts/check_discovery.py` 验证。合成测试不需要真实账号或媒体。
+
+运行 `python scripts/measure_scrape.py` 可在隔离 SQLite 库比较推荐路线的首次获取和缓存命中。使用两个延迟 160 毫秒的合成来源，以及首来源延迟 250 毫秒后报超时的回退场景，各重复五次，记录中位数。该脚本只测调度和缓存。
+
 ## Beta.7 关注与发现
 
 `python -m unittest tests.test_discovery -v` 验证两种来源的 HTML、署名和编号核对、同名冲突、跨来源合并、馆藏变化、忽略、定时更新、并发取消、分页及备份恢复。另用局域网观看者用例验证发现接口的访问范围。

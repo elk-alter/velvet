@@ -34,3 +34,11 @@ Additional adapters (2026-11-02): velvet/scrapers/javdb.py and velvet/scrapers/j
 are adapted from the matching Amane source paths at revision 99369d2 above.
 Imports use the Velvet host; identity matching, transport and caching are
 implemented by Velvet. No account cookies or credentials are bundled.
+
+Additional source ports (2026-12-07), under the same upstream GPL-3.0 license
+and revision listed above: avbase, avsox, dahlia, dmm, dmm_api, dmm_cdn, faleno,
+getchu, giga, iqqtv, kin8, mgstage, official, prestige, theporndb, and wp_works.
+The corresponding Velvet modules are in velvet/scrapers/. Shared parsing
+helpers in adapter_support.py and compat.py adapt upstream conventions to
+Python 3.10 and the Velvet transport. Velvet supplies the native routing,
+read-only R18 mirror adapter, browser session integration, and queue.

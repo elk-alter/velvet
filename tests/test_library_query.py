@@ -371,6 +371,31 @@ class LibraryQueryHTTPTests(unittest.TestCase):
         connection.request('POST' if data is not None else 'GET',path,json.dumps(data) if data is not None else None,headers)
         response=connection.getresponse();body=response.read();connection.close()
         return response.status,json.loads(body) if body else {}
+    def test_native_refill_rechecks_filename_preserves_manual_codes_and_deduplicates(self):
+        self.app.LIBRARIES.save({'path':str(self.root),'name':'fixture','automation':'off','min_size_mb':0,'settle_seconds':0})
+        fresh=self.video('gachig321.mp4','',source='filename')
+        self.video('gachig321-part2.mp4','',source='filename')
+        locked=self.video('ABC-101.mp4','LOCK-999',source='filename',manual=1,locked_fields='["code"]')
+        self.video('XYZ-234.mp4','XYZ-234',source='nfo')
+        self.video('ABC-010 DEF-020.mp4','ABC-010',source='filename')
+        submitted=[]
+        def submit(path,data=None):
+            submitted.append(data['number'])
+            return {'id':len(submitted),'status':'queued'}
+        self.assertEqual(self.request('/api/scrape/refill',data={},token=False)[0],403)
+        with patch.object(self.app,'amane_request',side_effect=submit):
+            status,first=self.request('/api/scrape/refill',data={})
+            self.assertEqual(status,200,first)
+            self.assertTrue(first['started']);self.assertEqual(first['ambiguous'],1)
+            self.assertFalse(self.request('/api/scrape/refill',data={})[1]['started'])
+        with self.app.db() as c:
+            self.assertEqual(c.execute('SELECT code FROM videos WHERE id=?',(fresh,)).fetchone()[0],'GACHIG-321')
+            self.assertEqual(c.execute('SELECT code FROM videos WHERE id=?',(locked,)).fetchone()[0],'LOCK-999')
+        self.assertEqual(submitted.count('GACHIG-321'),1)
+        self.assertNotIn('XYZ-234',submitted)
+        self.assertNotIn('ABC-010',submitted)
+        self.assertNotIn('ABC-101',submitted)
+
     def test_listener_accepts_browser_startup_burst(self):
         from contextlib import ExitStack
         from socket import create_connection
@@ -656,9 +681,17 @@ class LibraryQueryHTTPTests(unittest.TestCase):
         self.assertEqual(status,200)
         self.assertEqual(data['code'],'LOCK-303')
         self.assertTrue(data['locked'])
-        self.assertEqual(data['candidates'],{'filename':'FILE-101','directory':'DIR-202','nfo':'NFO-404'})
+        self.assertEqual(data['candidates'],{'filename':'','directory':'DIR-202','nfo':'NFO-404'})
         source.write_text('<broken>',encoding='utf-8')
         self.assertTrue(self.request(f'/api/identification/{ident}')[1]['warning'])
+
+    def test_conflicting_identifiers_offer_both_candidates_without_scraping(self):
+        ident=self.video('DEMO-111/DEMO-222.mp4','')
+        status,result=self.request(f'/api/identification/{ident}')
+        self.assertEqual(status,200)
+        self.assertTrue(result['conflict'])
+        self.assertEqual(result['alternatives'],['DEMO-222','DEMO-111'])
+        self.assertEqual(self.app.read_metadata(self.root/'DEMO-111'/'DEMO-222.mp4')['code'],'')
 
     def test_fc2_number_detection_agrees_between_metadata_and_http_evidence(self):
         for name in ('FC2PPV-7654321-C','FC2-PPV-7654321-C','FC2 PPV 7654321','FC2_7654321'):
