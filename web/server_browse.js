@@ -147,7 +147,10 @@ const serverBrowse=(()=>{
  }
  function draw(){
   stopPreviews();
-  const focusedKey=document.activeElement?.closest('.movieCard')?.dataset.cardKey;
+  const focused=document.activeElement;
+  const focusedKey=focused?.closest('.movieCard')?.dataset.cardKey;
+  const focusSelector=focused?.matches?.('.cardPreviewAction')?'.cardPreviewAction':
+   focused?.matches?.('.cardSelection input')?'.cardSelection input':'.movieCardOpen';
   for(const interval of hoverTimers.values())clearInterval(interval);hoverTimers.clear();
   $('grid').setAttribute('aria-busy','false');
   if(data.items.length)$('grid').innerHTML=data.items.map(item=>item.kind==='collection'?collectionCard(item):videoCard(item,true)).join('');
@@ -157,7 +160,7 @@ const serverBrowse=(()=>{
   const summary=data.summary;$('stats').innerHTML=[[summary.movies,'部作品'],[summary.favorites,'个收藏'],(summary.bytes/1073741824).toFixed(1)+' GB',summary.unwatched].map((item,i)=>{const value=Array.isArray(item)?item[0]:item,label=Array.isArray(item)?item[1]:i===2?'总容量':'部尚未观看';return `<div class="stat"><b>${value}</b><small>${label}</small></div>`}).join('');
   $('clearFiltersButton').hidden=!activeTags.size&&[['q',''],['length','all'],['vrFilter',''],['censorFilter',''],['domesticFilter',''],['amateurFilter',''],['resolution','0'],['tag',''],['excludeTag',''],['actor',''],['studio',''],['scrapeState',''],['reviewFilter','']].every(([id,value])=>$(id).value===value);
   syncTagSelection();
-  renderPagination();selectionBar();renderCollectionHeader();if(focusedKey)focusCard(focusedKey);
+  renderPagination();selectionBar();renderCollectionHeader();if(focusedKey)focusCard(focusedKey,focusSelector);
   if(!document.body.dataset.libraryReadyMs)requestAnimationFrame(()=>requestAnimationFrame(()=>document.body.dataset.libraryReadyMs=String(Math.round(performance.now()))));
  }
  function collectionCard(item){return `<article class="card movieCard" data-card-key="${esc(item.key)}" role="button" tabindex="0" data-id="${item.id}" onclick="serverBrowse.openCollection(this.dataset.id)" onkeydown="activateMovieCard(event,this)"><div class="picture collectionMosaic ${item.custom_cover?'customCollectionCover':''}">${(item.custom_cover?[item.custom_cover]:item.previews).map((id,i)=>`<div class="collectionTile"><span>${String(i+1).padStart(2,'0')}</span><img loading="lazy" decoding="async" data-library-src="/thumb/${id}-cover.jpg" alt="" onerror="collectionImageFallback(this,${id})"></div>`).join('')}<label class="cardSelection ${chosen.has(item.key)?'selected':''}" onclick="event.stopPropagation()"><input type="checkbox" aria-label="选择视频集 ${esc(item.title)}" ${chosen.has(item.key)?'checked':''} data-key="${esc(item.key)}" onchange="serverBrowse.toggleKey(this.dataset.key,this.checked);this.closest('label').classList.toggle('selected',this.checked)"></label><span class="collectionCount">${item.hit_count} / ${item.total_count} 集</span></div><div class="info"><div class="movieCode">视频集</div><b>${esc(item.title)}</b><small class="movieActors">命中 ${item.hit_count} 个条目 · 全集 ${item.total_count} 个</small></div></article>`}
@@ -283,9 +286,15 @@ const serverBrowse=(()=>{
   history.pushState(null,'',url);
   page=1;saveViewState();render();
  }
- function focusCard(key){const card=document.querySelector('.movieCard[data-card-key="'+CSS.escape(key)+'"]');(card?.querySelector('.movieCardOpen')||card)?.focus({preventScroll:true})}
+ function focusCard(key,selector='.movieCardOpen'){
+  const card=document.querySelector('.movieCard[data-card-key="'+CSS.escape(key)+'"]');
+  const target=card?.querySelector(selector)||card?.querySelector('.movieCardOpen')||card;
+  target?.focus({preventScroll:true});
+ }
  detail.addEventListener('close',()=>{
-  if(returnCardKey)focusCard(returnCardKey);
+  // A native dialog may already have returned focus, and the user may have tabbed onward.
+  const focus=document.activeElement;
+  if(returnCardKey&&(!focus||focus===document.body||detail.contains(focus)))focusCard(returnCardKey);
   returnCardKey='';detailSequence=[];detailIndex=-1;
  });
  function leaveCollection(){
