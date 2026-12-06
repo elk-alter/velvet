@@ -372,6 +372,9 @@ class LibraryQueryHTTPTests(unittest.TestCase):
         response=connection.getresponse();body=response.read();connection.close()
         return response.status,json.loads(body) if body else {}
     def test_native_refill_rechecks_filename_preserves_manual_codes_and_deduplicates(self):
+        # The media directory is recognition input too; keep the OS-generated temp name out of this sample.
+        self.root=self.root/'Synthetic catalog'
+        self.root.mkdir()
         self.app.LIBRARIES.save({'path':str(self.root),'name':'fixture','automation':'off','min_size_mb':0,'settle_seconds':0})
         fresh=self.video('gachig321.mp4','',source='filename')
         self.video('gachig321-part2.mp4','',source='filename')
