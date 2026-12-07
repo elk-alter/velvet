@@ -52,9 +52,20 @@ class MediaLocations:
             c.execute('CREATE UNIQUE INDEX IF NOT EXISTS media_one_preferred ON media_locations(asset_id) WHERE preferred=1')
             c.execute('CREATE TABLE IF NOT EXISTS media_location_events(id INTEGER PRIMARY KEY,asset_id TEXT,location_id TEXT,kind TEXT,task_id TEXT,created REAL)')
 
+            # Persist the full-audit checkpoint alongside its invalidation triggers.
+            c.execute('CREATE TABLE IF NOT EXISTS location_migration_state(id INTEGER PRIMARY KEY,dirty INTEGER,total INTEGER)')
+            c.execute('INSERT OR IGNORE INTO location_migration_state VALUES(1,1,0)')
+            for table,fields in [('videos','id,path'),('media_assets','id,video_id,relation_path'),('media_locations','asset_id,path')]:
+                for i,event in enumerate(('INSERT','DELETE','UPDATE OF '+fields)):
+                    c.execute(f'CREATE TRIGGER IF NOT EXISTS location_migration_{table}_{i} AFTER {event} ON {table} BEGIN UPDATE location_migration_state SET dirty=1 WHERE id=1 AND dirty=0; END')
+
     def migrate(self,video_ids=None):
         """Idempotent alpha.5 import; offline files stay unverified, with no disk reads."""
         with self.db() as c:
+            if video_ids is None:
+                state=c.execute('SELECT dirty,total FROM location_migration_state WHERE id=1').fetchone()
+                if not state['dirty']:return state['total']
+            c.execute('BEGIN IMMEDIATE')
             selection = """
                 SELECT v.id,v.path,v.size,a.id AS asset_id,a.relation_path,
                        EXISTS(SELECT 1 FROM media_locations l
@@ -75,6 +86,7 @@ class MediaLocations:
                 asset_id=uuid.uuid4().hex
                 c.execute('INSERT INTO media_assets(id,video_id,sha256,created,relation_path) VALUES(?,?,?,?,?)',(asset_id,row['id'],'',time.time(),row['path']))
                 c.execute('INSERT INTO media_locations VALUES(?,?,?,?,?,?,0,1,?)',(uuid.uuid4().hex,asset_id,'legacy-unknown',row['path'],row['size'],None,'migration'))
+            if video_ids is None:c.execute('UPDATE location_migration_state SET dirty=0,total=? WHERE id=1',(len(rows),))
         return len(rows)
 
     def scan_alias(self,path,stamp):

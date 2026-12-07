@@ -1,5 +1,5 @@
 /* Registered disk rules always start with a read-only preview. */
-const AutoArchiveView = (() => {
+window.AutoArchiveView = (() => {
  const endpoint='/api/organization/auto-archive';
  let preview=null;
  const post=(action,payload)=>api(endpoint+'/'+action,payload);

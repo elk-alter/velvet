@@ -16,7 +16,12 @@ function diskPreflightNotice(preflight){if(!preflight)return '';if(preflight.fil
 function diskResourceLabel(entry){return entry.role==='companion'?'伴随资源':'视频'}
 function diskPaths(entry){if(entry.operation==='archive')return `<div class="diskPaths"><span class="path">${esc(entry.source)}</span><span class="diskArrow" aria-label="归档到">→</span><span class="path">${esc(entry.destination)}</span></div><p class="muted">保留的已验证副本</p><p class="path">${esc(entry.archive_guard.path)}</p>`;if(entry.operation==='keep')return `<p class="muted">保留当前位置，仅校验和关联资料</p><p class="path">${esc(entry.source)}</p>`;if(entry.operation==='unbind_copy')return `<p class="muted">解除绑定，文件保留</p><p class="path">${esc(entry.source)}</p>${entry.role==='companion'?'<p class="muted">解除此资源与作品的关联，作品资料保留。</p>':`<p class="muted">${entry.replacement?'撤销后的默认播放位置':'默认播放位置保持'}</p><p class="path">${esc(entry.destination)}</p>`}`;return `<div class="diskPaths"><span class="path">${esc(entry.source)}</span><span class="diskArrow" aria-label="整理到">→</span><span class="path">${esc(entry.destination)}</span></div>`}
 async function renderDiskWorkspace(route,params){
- if(route==='auto-archive')return AutoArchiveView.render();
+ if(route==='auto-archive'){
+  const epoch=managerRouteEpoch;
+  await import('/auto_archive.js');
+  if(epoch===managerRouteEpoch)return window.AutoArchiveView.render();
+  return;
+ }
  if(route==='storage')return diskDevices();
  if(route==='storage-reconnect')return diskReconnect(params);
  if(route==='storage-files')return diskFiles(params);

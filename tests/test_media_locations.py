@@ -32,6 +32,19 @@ class LocationTests(unittest.TestCase):
         self.assertEqual(len(self.repository.locations(1)),1)
         self.assertFalse(self.repository.locations(1)[0]['verified'])
 
+    def test_repeated_full_migration_only_rechecks_changed_identities(self):
+        with self.db() as c:
+            c.execute("UPDATE videos SET favorite=0 WHERE id=1")
+            self.assertEqual(c.execute("SELECT dirty FROM location_migration_state").fetchone()[0],0)
+            c.execute("DELETE FROM media_locations WHERE asset_id=?",(self.repository.asset(1)['id'],))
+            self.assertEqual(c.execute("SELECT dirty FROM location_migration_state").fetchone()[0],1)
+        self.assertEqual(self.repository.migrate(),1)
+        self.assertEqual(len(self.repository.locations(1)),1)
+        with self.db() as c:c.execute("INSERT INTO videos(id,path,size) VALUES(2,'other.mp4',3)")
+        self.assertEqual(self.repository.migrate([2]),1)
+        self.assertEqual(self.repository.migrate(),2)
+        self.assertEqual(self.repository.migrate(),2)
+
     def test_copy_binding_is_idempotent_preserves_metadata_and_source(self):
         target=self.root/'copy.mp4';target.write_bytes(self.source.read_bytes())
         first=self.repository.bind_verified_copy(1,target,'volume','task')
