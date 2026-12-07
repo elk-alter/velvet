@@ -1,5 +1,9 @@
 # 需求交付台账
 
+## Beta.10 自动归档规划
+
+B10-01–04 已完成设计，实施与发布验收待开展。日用版本为 Beta.9。[需求与验收](BETA10-AUTO-ARCHIVE.md)
+
 ## Beta.9 已公开预发布并部署
 
 2026-12-07 发布 [v0.1.0-beta.9](https://github.com/elk-alter/velvet/releases/tag/v0.1.0-beta.9)，标签指向验收提交 `ebe5f60`。已从发布页下载源码包、Windows 安装包和 SHA256SUMS.txt，核对三个附件与候选文件逐字节一致。

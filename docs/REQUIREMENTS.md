@@ -1,6 +1,6 @@
-当前发布版本为 alpha.16。已实现能力见 [功能索引](FEATURES.md)，发布验证见 [交付台账](DELIVERY-STATUS.md)。Alpha 收口和后续开发按 [后续迭代计划](POST-ALPHA-PLAN.md)，实机复测见 [设备验收](ALPHA-DEVICE-VALIDATION.md)。
+当前公开预发布版本为 Beta.9。已实现能力见 [功能索引](FEATURES.md)，发布验证见 [交付台账](DELIVERY-STATUS.md)。Alpha 收口和后续开发按 [后续迭代计划](POST-ALPHA-PLAN.md)，实机复测见 [设备验收](ALPHA-DEVICE-VALIDATION.md)。
 
-Beta.8 自动归档、Beta.9 存量硬盘整理、Beta.10 NAS 迁移的需求编号及验收条件见[逐版计划](POST-ALPHA-PLAN.md)。
+Beta.8 自动归档、Beta.9 存量硬盘整理、Beta.10 自动归档完善、Beta.11 NAS 迁移的需求编号及验收条件见[逐版计划](POST-ALPHA-PLAN.md)。
 
 
 alpha.6范围以[硬盘统一管理与大库查询需求](ALPHA6-REQUIREMENTS.md)为准；该文档区分基础发行范围与原始完整验收基线。

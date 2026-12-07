@@ -1,5 +1,9 @@
 # Velvet 开发接力
 
+## 下一版 Beta.10 自动归档
+
+先实现分卷容量试算，再把预设和自定义命名接入同一份可执行清单，最后验证旧规则升级与恢复。[需求、实施顺序与验收样例](BETA10-AUTO-ARCHIVE.md)
+
 ## Beta.9 存量硬盘已发布并部署
 
 日用 8765 运行公开预发布版 Beta.9，保留 Beta.8 回退槽与升级前的备份。Beta.9 的修正批次在 `velvet/backlog.py`，浏览器入口在 `web/backlog.js`。合成回归使用 `python -m unittest tests.test_backlog tests.test_query_planner` 和 `python scripts/check_backlog_browser.py`。后者使用本机 Edge 和 Playwright。跨卷验证可为 `test_two_sources_pause_reconnect_resume_and_undo` 指定 `VELVET_TEST_SECOND_VOLUME`。版本分工见[使用说明](RELEASE-0.1.0-beta.9.md)和[交付台账](DELIVERY-STATUS.md)。
