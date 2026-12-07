@@ -10,24 +10,28 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from tests.test_auto_archive import ArchiveTests
 
 
+def run_browser(fixture,script):
+    app=fixture.app
+    with app.LocalServer(('127.0.0.1',0),app.Handler) as server:
+        app.RUNTIME=replace(app.RUNTIME,port=server.server_port)
+        thread=threading.Thread(target=server.serve_forever,daemon=True)
+        thread.start()
+        try:
+            env=dict(os.environ,VELVET_TEST_LOCAL=f'http://127.0.0.1:{server.server_port}',
+                     VELVET_TEST_TARGET=str(fixture.target))
+            subprocess.run(['node',str(script)],env=env,check=True,timeout=70)
+        finally:
+            server.shutdown()
+            thread.join()
+
+
 def main():
     fixture=ArchiveTests()
     fixture.setUp()
     try:
         (fixture.source/'DEMO-123.mp4').write_bytes(b'synthetic')
         fixture.scan()
-        app=fixture.app
-        with app.LocalServer(('127.0.0.1',0),app.Handler) as server:
-            app.RUNTIME=replace(app.RUNTIME,port=server.server_port)
-            thread=threading.Thread(target=server.serve_forever,daemon=True)
-            thread.start()
-            try:
-                env=dict(os.environ,VELVET_TEST_LOCAL=f'http://127.0.0.1:{server.server_port}',
-                         VELVET_TEST_TARGET=str(fixture.target))
-                subprocess.run(['node',str(Path(__file__).with_suffix('.cjs'))],env=env,check=True,timeout=70)
-            finally:
-                server.shutdown()
-                thread.join()
+        run_browser(fixture,Path(__file__).with_suffix('.cjs'))
     finally:
         fixture.tearDown()
 

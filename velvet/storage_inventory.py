@@ -13,6 +13,7 @@ from pathlib import Path
 from .media_libraries import canonical
 from .organization_preflight import no_links,owned_path
 from .media_companions import discover
+from .media_naming import fallback_title,generic_name
 from .archive_policy import archive_roots,is_archive_path,ARCHIVE_NAME
 
 EXTENSIONS = {'.mp4', '.mkv', '.avi', '.mov', '.wmv', '.m4v', '.ts', '.webm', '.mpeg', '.mpg', '.flv'}
@@ -59,6 +60,18 @@ def destination_key(path):return unicodedata.normalize('NFC',str(path)).casefold
 def destination_conflicts(path, destinations, filesystem='unknown',allowed=(),cache=None):
     from .organization_preflight import path_conflicts
     return path_conflicts(path,destinations,allowed=allowed,cache=cache)
+
+
+def mark_target_collisions(entries):
+    first = {}
+    for entry in entries:
+        key = destination_key(entry['destination'])
+        if key in first:
+            for peer in (first[key],entry):
+                if 'planned_collision' not in peer['conflicts']:
+                    peer['conflicts'].append('planned_collision')
+        else:
+            first[key] = entry
 
 
 def target_space(entries,target,operation='copy'):
@@ -246,8 +259,11 @@ class StorageInventory:
             if key in annotation and (not isinstance(annotation[key],str) or len(annotation[key])>200):raise ValueError('建议文字过长')
         if annotation.get('number') is not None and (type(annotation['number']) is not int or not 1<=annotation['number']<=999):raise ValueError('序号应为1–999')
         with self.db() as c:
+            c.execute('BEGIN IMMEDIATE')
             if not c.execute('SELECT 1 FROM inventory_files WHERE device_id=? AND relative_path=?',(device_id,relative)).fetchone():raise ValueError('未知快照条目')
-            c.execute('INSERT OR REPLACE INTO inventory_annotations VALUES(?,?,?)',(device_id,relative,json.dumps(annotation)))
+            previous=c.execute('SELECT payload FROM inventory_annotations WHERE device_id=? AND relative_path=?',(device_id,relative)).fetchone()
+            merged=dict(json.loads(previous[0]) if previous else {},**annotation)
+            c.execute('INSERT OR REPLACE INTO inventory_annotations VALUES(?,?,?)',(device_id,relative,json.dumps(merged)))
 
     def effective_metadata(self, row):
         with self.db() as c:
@@ -359,6 +375,10 @@ class StorageInventory:
                                 state = 'cancelled'; break
                             digest = h.hexdigest()
                         metadata = json.loads(old['metadata']) if unchanged and reuse_metadata else self.metadata(path)
+                        if (metadata.get('source') in (None,'','filename') and generic_name(path.stem)
+                                and (not metadata.get('title') or generic_name(metadata['title']))
+                                and 'title' not in (metadata.get('locked_fields') or [])):
+                            metadata['title']=fallback_title(relative)
                         metadata.setdefault('candidates',{'filename':path.stem,'directory':path.parent.name})
                         metadata.setdefault('confidence','manual' if metadata.get('locked_fields') not in (None,'[]',[]) else 'matched' if metadata.get('source') not in ('filename','',None) else 'needs_review')
                         match=re.search(r'(?i)(?:part|cd|disc|episode|ep|第)[ ._-]*(\d{1,3})',path.stem)
@@ -466,6 +486,7 @@ class StorageInventory:
                 if any(Path(entry['source']).is_relative_to(p) for p in excluded_roots):
                     entry['conflicts'].append('来源目录已排除')
                 entry['companions']=[r for r in entry['companions'] if Path(r['name']).suffix.lower()!='.nfo']
+        if not keeping:mark_target_collisions(entries)
         space={'required':0,'reserve':0,'sufficient':True,'files_unchanged':True} if keeping else target_space(entries,target,operation)
         plan_id = uuid.uuid4().hex
         payload = {'entries': entries, 'bytes': sum(r['size'] for r in rows), 'source_unchanged': not any(any(issue in entry['conflicts'] for issue in ('source_changed','source_unavailable','device_mismatch')) for entry in entries), 'source_root':str(source),'device_id':device_id,'device_alias':device['alias'],'source_device_identity':device['identity'], 'snapshot_created':latest['created'], 'executable': False, 'layout': layout,'space':space}
@@ -482,21 +503,64 @@ class StorageInventory:
         for row in rows:row['payload'] = json.loads(row['payload'])
         return rows
 
-    def comparisons(self):
+    def comparison_page(self, offset=0):
+        from .media_companions import SUBTITLE_EXTENSIONS
+        excluded = [Path(p) for p in self.excluded()+archive_roots(self.db)]
+        groups, seen = {}, set()
         with self.db() as c:
-            snapshots=[dict(r) for r in c.execute("SELECT * FROM inventory_snapshots WHERE state IN ('done','partial') ORDER BY created DESC")]
-            latest={}
-            for snap in snapshots:latest.setdefault(snap['device_id'],snap['id'])
-            rows=[dict(r) for r in c.execute('SELECT * FROM inventory_files') if latest.get(r['device_id'])==r['snapshot']]
-            preferences={(r['device_id'],r['relative_path']):dict(r) for r in c.execute('SELECT * FROM inventory_preferences')}
-        groups={}
-        for row in rows:
-            row['metadata']=json.loads(row['metadata']);row['companions']=json.loads(row['companions'])
-            row['preference']=preferences.get((row['device_id'],row['relative_path']),{'preferred':0,'note':''})
-            if row['digest']:groups.setdefault(('exact',row['digest']),[]).append(row)
-            code=str(row['metadata'].get('code') or '').strip().upper()
-            if code:groups.setdefault(('candidate',code),[]).append(row)
-        return [{'kind':kind,'key':key,'files':items,'current_content_verified':False} for (kind,key),items in groups.items() if len(items)>1][:100]
+            rows = c.execute("""WITH ranked AS (
+                SELECT device_id,id,ROW_NUMBER() OVER(PARTITION BY device_id ORDER BY created DESC,id DESC) AS n
+                FROM inventory_snapshots WHERE state IN ('done','partial'))
+                SELECT f.*,d.root,d.identity,d.alias,a.payload,p.preferred,p.note FROM ranked s
+                JOIN inventory_files f ON f.snapshot=s.id AND f.device_id=s.device_id
+                JOIN storage_devices d ON d.id=f.device_id
+                LEFT JOIN inventory_annotations a ON a.device_id=f.device_id AND a.relative_path=f.relative_path
+                LEFT JOIN inventory_preferences p ON p.device_id=f.device_id AND p.relative_path=f.relative_path
+                WHERE s.n=1 ORDER BY length(d.root) DESC,d.id,f.relative_path""")
+            for record in rows:
+                row = dict(record)
+                path = Path(row['root']) / row['relative_path']
+                key = (row['identity'],os.path.normcase(str(path)))
+                if key in seen or any(path.is_relative_to(root) for root in excluded):
+                    continue
+                seen.add(key)
+                meta = self.annotated_metadata(row,row.pop('payload'))
+                row.update(metadata=meta,path=str(path),companions=json.loads(row['companions']))
+                row['preference'] = dict(preferred=row.pop('preferred') or 0,note=row.pop('note') or '')
+                row['subtitles'] = sorted({Path(r['name']).suffix[1:].upper() for r in row['companions']
+                    if r.get('available') and not r.get('shared') and Path(r['name']).suffix.lower() in SUBTITLE_EXTENSIONS})
+                if row['digest']:
+                    groups.setdefault(('exact',row['digest']),[]).append(row)
+                code = str(meta.get('code') or '').strip().upper()
+                if code:
+                    relation = meta.get('relationship') or {}
+                    number = relation.get('number')
+                    kind = relation.get('kind')
+                    unit = (kind,number) if number and kind in ('episode','part','episode_or_part_candidate') else None
+                    # Without an episode number a declared segment cannot prove version equivalence.
+                    if kind not in ('episode','part','episode_or_part_candidate') or unit:
+                        groups.setdefault(('candidate',(code,unit)),[]).append(row)
+        results = []
+        for (kind,key),items in groups.items():
+            if len(items)<2 or (kind=='candidate' and all(i['digest'] and i['digest']==items[0]['digest'] for i in items)):
+                continue
+            results.append(dict(kind=kind,key=key if kind=='exact' else key[0],files=items,current_content_verified=False))
+        offset = max(0,int(offset))
+        page = results[offset:offset+100]
+        paths = list({row['path'] for group in page for row in group['files']})
+        indexed = {}
+        with self.db() as c:
+            for index in range(0,len(paths),400):
+                subset = paths[index:index+400]
+                slots = ','.join('?' for _ in subset)
+                indexed.update(c.execute(f'SELECT path,id FROM videos WHERE path IN ({slots})',subset))
+        for group in page:
+            for row in group['files']:
+                row['video_id'] = indexed.get(row['path'])
+        return dict(groups=page,total=len(results),offset=offset)
+
+    def comparisons(self):
+        return self.comparison_page()['groups']
 
     def prefer(self, device_id, relative, preferred, note=''):
         if type(preferred) is not bool or not isinstance(note,str) or len(note)>1000:raise ValueError('无效偏好')
@@ -533,6 +597,7 @@ class StorageInventory:
                 if (stat.st_size,stat.st_mtime_ns)!=(entry['size'],entry['mtime_ns']):entry['conflicts'].append('source_changed')
             except OSError:entry['conflicts'].append('source_unavailable')
             entries.append(entry)
+        mark_target_collisions(entries)
         updated=dict(payload,entries=entries,bytes=sum(e['size'] for e in entries),parent_plan_id=plan_id)
         updated['space']=target_space(entries,root,payload.get('requested_operation','copy'))
         if payload.get('selection'):updated['selection']=dict(payload['selection'],scope='revised',origin_total=payload['selection']['total'],total=len(entries),bytes=updated['bytes'])

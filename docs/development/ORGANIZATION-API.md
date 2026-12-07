@@ -178,3 +178,11 @@ storage_root_proofs是新增登记证据，不改变物理任务批准。已批�
 管理员从硬盘管理配置规则。GET /api/organization/auto-archive 返回规则、待处理项和最近任务。POST /api/organization/auto-archive/preview 提交 device、target 和 layout（code 或 actor-code），返回预计文件数、字节、待确认项、去向与摘要。enable 提交相同参数、digest 和 confirmed:true。目标必须是已存在的独立目录。pause 停止生成新任务；已批准任务仍从整理任务页控制。correct 接受 device、relative、code 和可选 part，修正该位置的归档建议。
 
 规则绑定来源与目标的卷及目录身份。后台固定每个复制清单，通过既有执行器校验、发布与绑定。SQLite 持久化规则、固定草稿和原整理任务的关联，重启沿用同一批准。数据库恢复后规则暂停。源文件的后续移动继续通过独立的源文件归档接口。
+
+## Beta.9 存量硬盘
+
+`POST /api/storage/selection` 额外返回 directory_total 和 directories（按视频字节数降序，最多 20 项）。完整目标容量估算保留在 plan.space。
+
+`POST /api/storage/batch-review` 使用 snapshot、selected、kind、collection 和可选 start。返回自然排序的 items、前后建议和 digest。`batch-apply` 使用相同参数、digest 和 confirmed=true，在同一事务保存修改和历史。校验查询范围和该物理文件最近一次完成盘点的版本。每批可处理 1–200 项。分组需要同一目录，独立影片允许跨目录。`GET /api/storage/batch-history?offset=0` 每页返回 20 条。`POST /api/storage/batch-undo` 使用 id 和 confirmed=true；任一文件已变化时整批回滚。
+
+`GET /api/storage/comparisons?offset=0` 返回 groups、total、offset，每页最多 100 组。使用各位置最新的已完成或部分完成盘点，排除隐藏目录，重叠位置去重。各行包含位置、外挂字幕、质量提示及匹配到的片库 ID。历史哈希和偏好用于筛选，核验绑定沿用 storage/relink 的现场校验与片库范围检查。任务 detail.source_outcomes 返回整个批次各来源的统计，与当前页独立。

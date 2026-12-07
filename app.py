@@ -27,6 +27,7 @@ UI_ASSETS={
  '/management.js':('management.js','text/javascript'),
  '/auto_archive.js':('auto_archive.js','text/javascript'),
  '/disk_manager.js':('disk_manager.js','text/javascript'),
+ '/backlog.js':('backlog.js','text/javascript'),
  '/disk_selection.js':('disk_selection.js','text/javascript'),
  '/disk_file_view.js':('disk_file_view.js','text/javascript'),
  '/manager_routes.js':('manager_routes.js','text/javascript'),
@@ -1375,7 +1376,8 @@ class Handler(BaseHTTPRequestHandler):
     query=parse_qs(urlparse(self.path).query);return self.send({'files':INVENTORY.files(query.get('id',[''])[0],query.get('offset',[0])[0],status=query.get('status',['all'])[0])})
    if path=='/api/storage/errors':
     query=parse_qs(urlparse(self.path).query);return self.send({'errors':INVENTORY.errors(query.get('id',[''])[0])})
-   if path=='/api/storage/comparisons':return self.send({'groups':INVENTORY.comparisons()})
+   if path=='/api/storage/batch-history':return self.send({'items':ORGANIZATION.backlog.history(parse_qs(urlparse(self.path).query).get('offset',['0'])[0])})
+   if path=='/api/storage/comparisons':return self.send(INVENTORY.comparison_page(parse_qs(urlparse(self.path).query).get('offset',['0'])[0]))
    if path=='/api/storage/plans':
     query=parse_qs(urlparse(self.path).query);return self.send({'plans':INVENTORY.plans(query.get('id',[''])[0])})
    if path=='/api/tasks':
@@ -1633,6 +1635,14 @@ class Handler(BaseHTTPRequestHandler):
    elif path=='/api/storage/relink':
     return self.send({'state':RELINK.apply(int(a['id']),a['snapshot'],a['relative'])})
    elif path=='/api/storage/register':return self.send({'ok':True,'id':INVENTORY.register(a.get('path'),a.get('alias'),a.get('new_location',False))})
+   elif path in ('/api/storage/batch-review','/api/storage/batch-apply'):
+    args=(a.get('snapshot'),a.get('selected'),a.get('kind'),a.get('collection',''),a.get('start'))
+    if path.endswith('review'):return self.send(ORGANIZATION.backlog.review(*args))
+    if a.get('confirmed') is not True:raise ValueError('请先确认批量修正预览')
+    return self.send(ORGANIZATION.backlog.apply(*args,a.get('digest')))
+   elif path=='/api/storage/batch-undo':
+    if a.get('confirmed') is not True:raise ValueError('请确认撤销该批次')
+    return self.send(ORGANIZATION.backlog.undo(a.get('id')))
    elif path=='/api/storage/annotate':
     INVENTORY.annotate(a.get('id'),a.get('relative'),a.get('annotation'));return self.send({'ok':True})
    elif path=='/api/storage/remap-preview':return self.send(INVENTORY.remap_preview(a.get('id'),a.get('path')))

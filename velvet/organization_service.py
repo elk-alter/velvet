@@ -18,6 +18,7 @@ from .organization_archive import SourceArchive
 from .archive_policy import is_archive_path
 from .inventory_query import InventoryQuery
 from .organization_planner import QueryPlanner
+from .backlog import Backlog
 from .resource_leases import ResourceBusy
 from .restore_safety import require_reconciled_files
 from .storage_inventory import target_space
@@ -37,6 +38,7 @@ class OrganizationService:
         self.archive=SourceArchive(self.jobs)
         self.move.validator=self.archive.validate_guard
         self.planner=QueryPlanner(inventory,InventoryQuery(inventory),self.jobs.leases)
+        self.backlog=Backlog(self.planner.query)
         with db() as c:c.execute('CREATE TABLE IF NOT EXISTS organization_draft_origins(draft_id TEXT PRIMARY KEY,preview_id TEXT)')
         self.wake=threading.Event();self.stopping=threading.Event()
         self.dispatch=threading.Lock();self.thread=None
@@ -370,6 +372,14 @@ class OrganizationService:
         total=len(job['payload']['entries'])
         entries=[dict(entry,step=step) for entry,step in
                  zip(job['payload']['entries'][offset:offset+limit],job['steps'][offset:offset+limit])]
+        outcomes={}
+        for entry,step in zip(job['payload']['entries'],job['steps']):
+            root=entry.get('source_root') or job['payload']['source_root']
+            source=outcomes.setdefault(root,{'root':root,'videos':0,'companions':0,'bytes':0,'done':0,'skipped':0,'remaining':0})
+            source['companions' if entry.get('role')=='companion' else 'videos']+=1
+            source['bytes']+=entry['fingerprint']['size']
+            state='skipped' if step['details'].get('skip') else 'done' if step['state']=='done' else 'remaining'
+            source[state]+=1
         completed=[entry for entry in entries if entry.get('asset_id') and entry.get('role')!='companion'
                    and entry['step']['state']=='done' and not entry['step']['details'].get('skip')]
         for entry in entries:
@@ -397,4 +407,4 @@ class OrganizationService:
                 for root in job['payload'].get('source_roots',[job['payload']['source_root']]):self.archive.capability(root)
                 capability={'supported':True}
             except (OSError,ValueError) as error:capability={'supported':False,'reason':str(error)}
-        return {'recovery':recovery,'approval':dict(approval) if approval else None,'archive_capability':capability,'archive_of':archive[0] if archive else None,'source_archives':archives,'superseded':dict(superseded) if superseded else None,'inverse':dict(inverse) if inverse else None,'inverse_of':inverse_of[0] if inverse_of else None,'operation':job['payload']['entries'][0]['operation']}|{key:job[key] for key in ('id','state','created','updated')}|{'items':entries,'total':total,'offset':offset,'limit':limit,'progress':self.jobs.progress(job_id),'paused':self.jobs.pause_requested(job_id)}
+        return {'source_outcomes':list(outcomes.values()),'recovery':recovery,'approval':dict(approval) if approval else None,'archive_capability':capability,'archive_of':archive[0] if archive else None,'source_archives':archives,'superseded':dict(superseded) if superseded else None,'inverse':dict(inverse) if inverse else None,'inverse_of':inverse_of[0] if inverse_of else None,'operation':job['payload']['entries'][0]['operation']}|{key:job[key] for key in ('id','state','created','updated')}|{'items':entries,'total':total,'offset':offset,'limit':limit,'progress':self.jobs.progress(job_id),'paused':self.jobs.pause_requested(job_id)}

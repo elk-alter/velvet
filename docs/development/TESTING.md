@@ -1,5 +1,9 @@
 # 测试与验证规范
 
+## 存量硬盘整理
+
+运行 `python -m unittest tests.test_backlog tests.test_query_planner tests.test_beta6_relink`。使用第二个实际卷时将 `VELVET_TEST_SECOND_VOLUME` 指向可用的临时目录父级，运行 `tests.test_query_planner.QueryPlannerTests.test_two_sources_pause_reconnect_resume_and_undo`；夹具仅在新建子目录内操作。浏览器验收运行 `python scripts/check_backlog_browser.py`，覆盖窄屏批量修正和撤销，以及桌面目录容量、哈希比较和定位。
+
 ## 自动归档
 
 用 `python -m unittest tests.test_auto_archive tests.test_media_locations` 覆盖启用摘要、双根身份、补资料、容量错误、编号修正、复制断点和位置迁移。Edge 验收使用 `python scripts/check_auto_archive_browser.py`，在临时实例的 390px 与桌面视口核对启用、刷新、暂停。执行整版进程测试时，Windows 使用能直接终止实际服务进程的 Python 解释器；虚拟环境重定向器可能先退出，留下被子进程持有的临时目录锁。

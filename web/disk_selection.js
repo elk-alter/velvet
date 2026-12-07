@@ -11,6 +11,8 @@ window.DiskFileSelection=(()=>{
   const text=document.getElementById('diskPhysicalScope'),button=document.getElementById('diskPhysicalPlan');
   if(text)text.textContent=`${all?'全部匹配'+(excluded.size?'，已排除 '+excluded.size+' 项':''):'跨页已选'} · ${count().toLocaleString()} 个文件 · ${diskBytes(bytes())}`;
   if(button)button.disabled=count()===0;
+  const edit=document.getElementById('diskBatchEdit');
+  if(edit)edit.disabled=count()===0 || count()>200;
  }
  function clear(){all=false;rows.clear();excluded.clear();sync()}
  function load(next,params){
@@ -63,6 +65,6 @@ window.DiskFileSelection=(()=>{
   finally{if(pendingOrigin===origin)pendingOrigin=null}
  }
  function checkbox(file){return `<label class="diskCheck"><input type="checkbox" class="diskPhysicalCheckbox" data-ordinal="${file.query_ordinal}" data-bytes="${file.size}" aria-label="选择 ${esc(file.alias+' '+file.display_title)}" ${selected(file.query_ordinal)?'checked':''} onchange="DiskFileSelection.toggle(this)"></label>`}
- function toolbar(){return `<section class="diskScope"><strong id="diskPhysicalScope"></strong><div class="row"><button onclick="DiskFileSelection.page()">选择本页文件</button><button onclick="DiskFileSelection.everything()">选择全部匹配文件</button><button onclick="DiskFileSelection.clear()">清空文件选择</button><button id="diskPhysicalPlan" class="accent" onclick="DiskFileSelection.plan()">为所选文件制定计划</button></div><p class="muted">翻页保留选择；全部匹配后可逐项取消。筛选或查询变化会清空旧选择，离线项不会被悄悄跳过。</p></section>`}
+ function toolbar(){return `<section class="diskScope"><strong id="diskPhysicalScope"></strong><div class="row"><button onclick="DiskFileSelection.page()">选择本页文件</button><button onclick="DiskFileSelection.everything()">选择全部匹配文件</button><button onclick="DiskFileSelection.clear()">清空文件选择</button><button id="diskPhysicalPlan" class="accent" onclick="DiskFileSelection.plan()">为所选文件制定计划</button><button id="diskBatchEdit" onclick="BacklogView.edit()">批量修正分集或合集</button><button onclick="BacklogView.history()">修正记录</button></div><p class="muted">翻页保留选择；全部匹配后可逐项取消。筛选或查询变化会清空旧选择，离线项不会被悄悄跳过。</p></section>`}
  return {load,payload,toggle,page,everything,clear,sync,plan,back,rememberPlan,linkPlan,originPanel,fromPlan,checkbox,toolbar};
 })();

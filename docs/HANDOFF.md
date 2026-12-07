@@ -1,6 +1,10 @@
 # Velvet 开发接力
 
-## Beta.8 自动归档候选
+## Beta.9 存量硬盘开发版
+
+日用 8765 运行 Beta.8，保留上一版回退槽与升级前的备份。Beta.9 的修正批次在 `velvet/backlog.py`，浏览器入口在 `web/backlog.js`。合成回归使用 `python -m unittest tests.test_backlog tests.test_query_planner` 和 `python scripts/check_backlog_browser.py`。后者使用本机 Edge 和 Playwright。跨卷验证可为 `test_two_sources_pause_reconnect_resume_and_undo` 指定 `VELVET_TEST_SECOND_VOLUME`。版本分工见[使用说明](RELEASE-0.1.0-beta.9.md)和[交付台账](DELIVERY-STATUS.md)。
+
+## Beta.8 自动归档
 
 归档规则由硬盘管理页进入。规则、任务关联和后补附件位于 velvet/auto_archive.py。用独立资料运行 `python -m unittest tests.test_auto_archive`；Windows 浏览器验收运行 `python scripts/check_auto_archive_browser.py`，需要 Node 可找到 Playwright 与本机 Edge。Beta.9、Beta.10 的取舍及验收分列在[迭代计划](POST-ALPHA-PLAN.md)。发布和实机状态见[交付台账](DELIVERY-STATUS.md)。
 

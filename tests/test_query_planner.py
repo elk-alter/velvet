@@ -49,6 +49,8 @@ class QueryPlannerTests(unittest.TestCase):
         self.assertEqual(plan['selection']['total'],2)
         job,draft=self.run_plan(plan)
         self.assertEqual(len(draft['payload']['source_roots']),2)
+        outcomes=self.service.detail(job,limit=1)['source_outcomes']
+        self.assertEqual([s['done'] for s in outcomes],[1,1])
         with self.app.db() as c:self.assertEqual(c.execute('SELECT COUNT(*) FROM videos').fetchone()[0],2)
 
     def test_keep_and_move_inverse_handle_each_original_root(self):
@@ -82,15 +84,49 @@ class QueryPlannerTests(unittest.TestCase):
     def test_target_collision_across_roots_is_visible_and_revisable(self):
         (self.other/'second.mp4').rename(self.other/'part1.mp4');self.inventory.scan(self.other_device,hashing=True)
         plan=self.plan()
-        self.assertTrue(any('planned_collision' in e['conflicts'] for e in plan['entries']))
+        self.assertTrue(all('planned_collision' in e['conflicts'] for e in plan['entries']))
         revised=self.inventory.revise_plan(plan['id'],plan['digest'],[0,1],{'1':'Other/part1.mp4'})
         self.assertFalse(any(e['conflicts'] for e in revised['entries']))
         self.run_plan(revised)
+
+    def test_two_sources_pause_reconnect_resume_and_undo(self):
+        import tempfile
+        from velvet.organization_jobs import root_proof
+        with tempfile.TemporaryDirectory(dir=os.environ.get('VELVET_TEST_SECOND_VOLUME')) as folder:
+            other=Path(folder)/'Incoming'
+            other.mkdir()
+            (other/'Second.mp4').write_bytes(b'second disk fixture')
+            if not root_proof(other):
+                self.skipTest('Requires stable native directory identity')
+            device=self.inventory.register(str(other),'Reconnect fixture')
+            self.inventory.scan(device,hashing=True)
+            scope=self.query.query({'device':self.device+','+device})
+            self.target.mkdir()
+            plan=self.plan(snapshot=scope['snapshot'])
+            draft=self.service.prepare(plan['id'],plan['digest'],[0,1],'copy')
+            job=self.service.approve(draft['id'],draft['digest'])
+            self.service.control(job,'pause')
+            moved=other.with_name('Reconnected')
+            other.rename(moved)
+            paths={str(other):str(moved)}
+            preview=self.service.jobs.recovery_map_preview(job,paths)
+            self.service.jobs.confirm_recovery_map(job,paths,preview['digest'])
+            self.service.control(job,'resume')
+            self.assertEqual(self.service.run_once(job)['state'],'done')
+            outcomes=self.service.detail(job,limit=1)['source_outcomes']
+            self.assertEqual([row['done'] for row in outcomes],[1,1])
+            inverse=self.service.prepare_inverse(job)
+            undo=self.service.approve_inverse(job,inverse['digest'])
+            self.assertEqual(self.service.run_once(undo)['state'],'done')
+            self.assertEqual((moved/'Second.mp4').read_bytes(),b'second disk fixture')
+            self.assertTrue(self.clip.is_file())
 
     def test_selected_range_is_not_expanded_to_other_page(self):
         page=self.query.query({'limit':1});ordinal=page['items'][0]['query_ordinal']
         summary=self.service.planner.selection(page['snapshot'],[ordinal])
         self.assertEqual(summary['total'],1);self.assertEqual(len(summary['devices']),1)
+        self.assertEqual(summary['directory_total'],1)
+        self.assertEqual(summary['directories'][0]['bytes'],summary['bytes'])
         plan=self.plan(snapshot=page['snapshot'],selected=[ordinal]);self.assertEqual(len(plan['entries']),1)
         self.run_plan(plan)
 

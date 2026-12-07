@@ -4,7 +4,7 @@ import json
 import time
 import uuid
 from pathlib import Path
-from .storage_inventory import destination_conflicts,target_space
+from .storage_inventory import destination_conflicts,target_space,mark_target_collisions
 from .organization_preflight import owned_path
 
 
@@ -12,12 +12,15 @@ class QueryPlanner:
     def __init__(self,inventory,query,leases):self.inventory,self.query,self.leases=inventory,query,leases
 
     def selection(self,snapshot,selected):
-        members=self.query.members(snapshot,selected);groups={}
+        members=self.query.members(snapshot,selected);groups={};directories={}
         online={d['id']:d['online'] for d in self.inventory.devices()}
         for item in members['items']:
             group=groups.setdefault(item['device_id'],{'id':item['device_id'],'alias':item['alias'],'files':0,'bytes':0,'online':online[item['device_id']]})
             group['files']+=1;group['bytes']+=item['size']
-        return {key:members[key] for key in ('total','bytes','snapshot','criteria','query_total')}|{'devices':list(groups.values()),'scope':'all' if selected=='all' else 'all_except' if isinstance(selected,dict) else 'selected'}
+            path=Path(item['relative_path']).parent.as_posix()
+            directory=directories.setdefault((item['device_id'],path),{'alias':item['alias'],'path':path,'files':0,'bytes':0})
+            directory['files']+=1;directory['bytes']+=item['size']
+        return {key:members[key] for key in ('total','bytes','snapshot','criteria','query_total')}|{'devices':list(groups.values()),'directories':sorted(directories.values(),key=lambda d:(-d['bytes'],d['alias'],d['path']))[:20],'directory_total':len(directories),'scope':'all' if selected=='all' else 'all_except' if isinstance(selected,dict) else 'selected'}
 
     def plan(self,snapshot,selected,target='',layout='title',operation='copy'):
         with self.leases.hold('organization-query-preview'):
@@ -36,12 +39,13 @@ class QueryPlanner:
                     if operation!='keep':
                         entry['conflicts']=list(dict.fromkeys([issue for issue in entry['conflicts'] if issue!='target_exists']+destination_conflicts(Path(entry['destination']),destinations,allowed=allowed_sources,cache=path_cache)))
                     entries.append(entry)
+            if operation!='keep':mark_target_collisions(entries)
             # No expansion to a later inventory or changed annotation/device context.
             self.query.members(snapshot,selected)
             roots=list(dict.fromkeys(roots));target_path=roots[0] if operation=='keep' else str(Path(target).expanduser().resolve())
             space={'required':0,'reserve':0,'sufficient':True,'files_unchanged':True} if operation=='keep' else target_space(entries,Path(target_path),operation)
             payload={'entries':entries,'bytes':members['bytes'],'source_roots':roots,'source_root':roots[0],'source_devices':devices,
-                     'source_unchanged':not any(e['conflicts'] for e in entries),'device_id':'multi','device_alias':'跨位置固定选择',
+                     'source_unchanged':not any(issue in ('source_changed','source_unavailable','device_mismatch') for e in entries for issue in e['conflicts']),'device_id':'multi','device_alias':'跨位置固定选择',
                      'snapshot_created':min(created),'executable':False,'layout':layout,'space':space,
                      'operation':'keep' if operation=='keep' else 'relocate','requested_operation':operation,
                      'selection':{key:members[key] for key in ('snapshot','criteria','total','bytes','query_total')}|{'scope':'all' if selected=='all' else 'all_except' if isinstance(selected,dict) else 'selected'}}
