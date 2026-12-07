@@ -67,6 +67,13 @@ class ArchiveTests(unittest.TestCase):
         corrected=self.archive.preview(self.device,str(self.target),'code')
         self.assertEqual(corrected['eligible'],1)
         self.assertIn('DEMO-009-CD02',corrected['items'][0]['destination'])
+        self.enable(corrected)
+        self.archive.tick()
+        job=self.archive.status()['jobs'][0]['job']
+        self.app.ORGANIZATION.run_once(job)
+        self.archive.tick()
+        exported=self.target/'DEMO-009'/'DEMO-009-CD02.nfo'
+        self.assertIn('<num>DEMO-009</num>',exported.read_text('utf-8'))
 
     def test_replacement_root_is_held_and_restore_pauses_rules(self):
         (self.source/'DEMO-901.mp4').write_bytes(b'synthetic')

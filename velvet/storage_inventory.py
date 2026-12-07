@@ -443,7 +443,9 @@ class StorageInventory:
                 current=catalogue.get(str(source/relative))
                 if current:metadata.update(dict(current))
                 proposed,archive_issue=archive_destination(target,source/relative,metadata,layout,safe_component)
-                if proposed:destination=proposed
+                if proposed:
+                    destination=proposed
+                    if not current and not metadata.get('code'):metadata['code']=proposed.parent.name
             if keeping:destination=source/relative
             conflicts=[] if keeping else destination_conflicts(destination,destinations,allowed=allowed_sources,cache=path_cache)
             if archive_issue:conflicts.append(archive_issue)
