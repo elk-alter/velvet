@@ -30,6 +30,13 @@ def main():
     fixture.setUp()
     try:
         (fixture.source/'DEMO-123.mp4').write_bytes(b'synthetic')
+        (fixture.source/'DEMO-123.nfo').write_text('<movie><actor><name>花野凪</name></actor></movie>',encoding='utf-8')
+        album=fixture.source/'写真集'
+        album.mkdir()
+        (album/'001.jpg').write_bytes(b'synthetic photo')
+        unknown=fixture.source/'待确认'
+        unknown.mkdir()
+        (unknown/'DEMO-456 CD2.mp4').write_bytes(b'second film')
         fixture.scan()
         run_browser(fixture,Path(__file__).with_suffix('.cjs'))
     finally:

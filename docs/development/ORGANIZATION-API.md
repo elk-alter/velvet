@@ -173,6 +173,12 @@ storage_root_proofs是新增登记证据，不改变物理任务批准。已批�
 
 详情查询使用原有 compare=1。每个版本的 parts_evidence 包含已知缺段数量 gap_count、至多五组 gaps、离线分段数 offline、与当前索引相符的盘点段数 inventory_parts 及外挂字幕格式 subtitle_formats。quality_evidence 按人工标记、自动待复核和自动已确认归类并列出影响段数，已忽略及过期发现不计入。数据取自 SQLite，比较请求无需打开媒体文件。
 
+## Beta.10 自动归档扩展
+
+同一管理员入口支持 `jp-actor-film`、`jp-film`、`film-version`、`series-episode`、`series-number`、`original`、`custom` 及既有布局。`options` 可含来源相对目录 `directory`、最低保留字节 `reserve`、序号位数 `padding`，自定义布局还需 `folder` 与 `filename`。后台试算由 `inspect` 返回 ID，`page` 按状态和 offset 取 50 项，`cancel` 撤销试算。返回项中的 `photos` 含写真源相对名与目标，`retained` 含保留的共享文件与原 NFO。容量数值单位为字节。修正接口可补充归档演员、片名、年份和版本。
+
+`migration-preview` 核对试算摘要并固定文件清单，`migration-page` 返回清单分页。`migration-approve` 接受清单 ID、digest 和显式确认。跨卷迁移在任务完成后重新核对文件身份、完整内容、卷与片库绑定。`migration-retry` 仅对已完成复制且可复核的清单重新校验，需要显式确认。恢复备份或源清理中断后须重新核对实际位置。
+
 ## Beta.8 自动归档规则
 
 管理员从硬盘管理配置规则。GET /api/organization/auto-archive 返回规则、待处理项和最近任务。POST /api/organization/auto-archive/preview 提交 device、target 和 layout（code 或 actor-code），返回预计文件数、字节、待确认项、去向与摘要。enable 提交相同参数、digest 和 confirmed:true。目标必须是已存在的独立目录。pause 停止生成新任务；已批准任务仍从整理任务页控制。correct 接受 device、relative、code 和可选 part，修正该位置的归档建议。

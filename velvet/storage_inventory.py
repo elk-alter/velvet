@@ -253,9 +253,11 @@ class StorageInventory:
         return file_id
 
     def annotate(self, device_id, relative, annotation):
-        if not isinstance(annotation,dict) or set(annotation)-{'title','kind','number','collection','archive_code'}:raise ValueError('只允许修正整理建议，不修改片库关系')
+        if not isinstance(annotation,dict) or set(annotation)-{'title','kind','number','collection','archive_code','edition','season','year','actor'}:raise ValueError('只允许修正整理建议，不修改片库关系')
         if annotation.get('kind','unconfirmed') not in ('unconfirmed','movie','version','part','episode','collection'):raise ValueError('关系类型无效')
-        for key in ('title','collection','archive_code'):
+        if 'year' in annotation and not re.fullmatch(r'[1-9][0-9]{3}',str(annotation['year'])):raise ValueError('上映年份应为四位数字')
+        if annotation.get('season') is not None and (type(annotation['season']) is not int or not 0<=annotation['season']<=999):raise ValueError('季号应为0–999')
+        for key in ('title','collection','archive_code','edition','actor'):
             if key in annotation and (not isinstance(annotation[key],str) or len(annotation[key])>200):raise ValueError('建议文字过长')
         if annotation.get('number') is not None and (type(annotation['number']) is not int or not 1<=annotation['number']<=999):raise ValueError('序号应为1–999')
         with self.db() as c:
@@ -352,7 +354,7 @@ class StorageInventory:
                     except OSError:
                         failed += 1
                 directories[:] = safe_dirs
-                resources = discover(base,names,EXTENSIONS,allowed,hashing,cancel)
+                resources = discover(base,names,EXTENSIONS,allowed,hashing,cancel,directories=safe_dirs)
                 for name in names:
                     if cancel():
                         state = 'cancelled'; break
@@ -422,10 +424,10 @@ class StorageInventory:
             row['metadata'] = self.effective_metadata(row); row['companions'] = json.loads(row['companions'])
         return rows
 
-    def plan(self, device_id, raw_target, layout='title',operation='copy',*,snapshot_id=None,relatives=None,persist=True):
+    def plan(self, device_id, raw_target, layout='title',operation='copy',*,snapshot_id=None,relatives=None,persist=True,archive_options=None,cancel=None):
         if operation not in ('copy','move','keep'):raise ValueError('未知整理操作')
         keeping=operation=='keep'
-        if layout not in ('title', 'preserve', 'version', 'episode', 'code', 'actor-code'):
+        if archive_options is None and layout not in ('title', 'preserve', 'version', 'episode', 'code', 'actor-code'):
             raise ValueError('未知整理模板')
         if not keeping and (not isinstance(raw_target,str) or not raw_target.strip()):raise ValueError('请填写独立目标目录')
         device = self.device(device_id); source = Path(device['root'])
@@ -438,13 +440,16 @@ class StorageInventory:
             latest = c.execute("SELECT * FROM inventory_snapshots WHERE device_id=? AND state IN ('done','partial')"+(' AND id=?' if snapshot_id else '')+' ORDER BY created DESC LIMIT 1', (device_id,snapshot_id) if snapshot_id else (device_id,)).fetchone()
             if not latest:raise ValueError('先完成一次盘点')
             rows = [dict(r) for r in c.execute('SELECT * FROM inventory_files WHERE device_id=? AND snapshot=? ORDER BY relative_path', (device_id, latest['id']))]
+            if archive_options and archive_options['directory']:
+                scope=Path(archive_options['directory'])
+                rows=[r for r in rows if Path(r['relative_path']).is_relative_to(scope)]
             annotations=dict(c.execute('SELECT relative_path,payload FROM inventory_annotations WHERE device_id=?',(device_id,)))
             catalogue={}
-            if layout in ('code','actor-code'):
+            if archive_options is not None or layout in ('code','actor-code'):
                 paths=[str(source/row['relative_path']) for row in rows]
                 for start in range(0,len(paths),500):
                     batch=paths[start:start+500]
-                    query='SELECT path,title,code,actors,studio,date,plot,tags,locked_fields,source FROM videos WHERE path IN ('+','.join('?' for _ in batch)+')'
+                    query='SELECT id,path,title,code,actors,studio,date,plot,tags,locked_fields,source,height,codec FROM videos WHERE path IN ('+','.join('?' for _ in batch)+')'
                     catalogue.update((r['path'],dict(r)) for r in c.execute(query,batch))
         if relatives is not None:
             allowed=set(relatives);rows=[row for row in rows if row['relative_path'] in allowed]
@@ -452,31 +457,38 @@ class StorageInventory:
         entries = []; destinations = set();path_cache={}
         allowed_sources={owned_path(source/row['relative_path']) for row in rows} if operation=='move' else set()
         for row in rows:
+            if cancel and cancel():raise ValueError('试算已取消')
             metadata = self.annotated_metadata(row,annotations.get(row['relative_path'])); relative = Path(row['relative_path'])
             title = metadata.get('organization_annotation',{}).get('title') or metadata.get('title') or relative.parent.name or relative.stem
             destination = target/relative if layout == 'preserve' else target/safe_component(title)/safe_component(relative.name)
             if layout=='version':destination=target/safe_component(title)/safe_component(str(metadata.get('height') or 'unknown')+'p-'+str(metadata.get('codec') or 'unknown'))/safe_component(relative.name)
             if layout=='episode':destination=target/safe_component(metadata.get('relationship',{}).get('collection') or relative.parent.name or title)/('Episode '+str(metadata.get('relationship',{}).get('number') or 'unknown').zfill(2))/safe_component(relative.name)
             archive_issue=''
-            if layout in ('code','actor-code'):
+            if archive_options is not None or layout in ('code','actor-code'):
+                from .archive_templates import rendered_path
                 from .archive_naming import archive_destination
                 current=catalogue.get(str(source/relative))
                 if current:metadata.update(dict(current))
-                proposed,archive_issue=archive_destination(target,source/relative,metadata,layout,safe_component)
+                if archive_options is None:proposed,archive_issue=archive_destination(target,source/relative,metadata,layout,safe_component)
+                else:proposed,archive_issue=rendered_path(target,source/relative,relative,metadata,layout,archive_options,safe_component)
                 if proposed:
                     destination=proposed
-                    if not current and not metadata.get('code'):metadata['code']=proposed.parent.name
+                    if layout in ('code','actor-code') and not current and not metadata.get('code'):metadata['code']=proposed.parent.name
             if keeping:destination=source/relative
             conflicts=[] if keeping else destination_conflicts(destination,destinations,allowed=allowed_sources,cache=path_cache)
             if archive_issue:conflicts.append(archive_issue)
             try:
                 stamp=(source/relative).stat()
                 if (stamp.st_size,stamp.st_mtime_ns)!=(row['size'],row['mtime_ns']):conflicts.append('source_changed')
-                if not root_matches or volume_identity(source)[0]!=device['identity']:conflicts.append('device_mismatch')
+                if not root_matches:conflicts.append('device_mismatch')
             except OSError:conflicts.append('source_unavailable')
             entries.append({'relative': row['relative_path'], 'source':str(source/relative), 'destination': str(destination), 'size': row['size'], 'mtime_ns': row['mtime_ns'], 'digest': row['digest'], 'operation': 'keep_proposal_only' if keeping else 'copy_proposal_only', 'conflicts': conflicts,
                             'reason': 'keep_original_location' if keeping else 'preserve_original' if layout=='preserve' else 'metadata_or_directory_title', 'metadata_source':metadata.get('source','unknown'), 'needs_review': True, 'source_metadata':metadata, 'companions': json.loads(row['companions'])})
-        if layout in ('code','actor-code'):
+        if root_matches:
+            try:self.verify_root(device)
+            except (OSError,ValueError):
+                for entry in entries:entry['conflicts'].append('device_mismatch')
+        if archive_options is not None or layout in ('code','actor-code'):
             from collections import Counter
             counts=Counter(destination_key(Path(e['destination']).with_suffix('')) for e in entries)
             excluded_roots=[Path(p).resolve() for p in self.excluded()]
@@ -485,7 +497,11 @@ class StorageInventory:
                     entry['conflicts'].append('同一作品或分段有多个候选文件')
                 if any(Path(entry['source']).is_relative_to(p) for p in excluded_roots):
                     entry['conflicts'].append('来源目录已排除')
-                entry['companions']=[r for r in entry['companions'] if Path(r['name']).suffix.lower()!='.nfo']
+                for resource in entry['companions']:
+                    if not resource.get('shared') and not resource.get('available',True):
+                        entry['conflicts'].append('附件无法读取，请重新盘点')
+                    if Path(resource['name']).suffix.lower()=='.nfo':
+                        resource.update(shared=True,reason='retain_original_nfo')
         if not keeping:mark_target_collisions(entries)
         space={'required':0,'reserve':0,'sufficient':True,'files_unchanged':True} if keeping else target_space(entries,target,operation)
         plan_id = uuid.uuid4().hex

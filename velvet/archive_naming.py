@@ -1,6 +1,7 @@
 """Build conservative destinations from current catalogue and physical part evidence."""
 import json
 import re
+import unicodedata
 from pathlib import Path
 from .catalog_number import inspect_path
 from .organization_preflight import valid_component
@@ -38,3 +39,18 @@ def archive_destination(target, source, metadata, layout, sanitize):
         part = next(iter(matches), None)
     stem = code + (f'-CD{part:02d}' if part else '')
     return folder / code / (stem + source.suffix.lower()), ''
+
+
+def film_fields(source, annotation):
+    """Interpret physical disc markers without changing the spelling of a Japanese title."""
+    if annotation.get('kind') in ('movie','version','episode','part'):
+        return annotation.get('number') if annotation['kind']=='part' else None,''
+    parts=set()
+    for text in (source.stem,source.parent.name):
+        text=unicodedata.normalize('NFKC',text)
+        if re.search(r'(?i)(?:\bS\d{1,3}E\d{1,3}\b|(?:episode|\bep)[ ._-]*\d+|第\s*\d+\s*[話集])',text):
+            return None,'疑似剧集，请确认作品关系或选择分集预设'
+        for m in re.finditer(r'(?i)(?:(?<![a-z])(?:cd|disc|disk|part|ディスク)[ ._-]*(\d{1,3})(?!\d)|(\d{1,3})\s*枚目)',text):
+            parts.add(int(m[1] or m[2]))
+    if 0 in parts or len(parts)>1:return None,'需要确认分盘序号'
+    return next(iter(parts),None),''

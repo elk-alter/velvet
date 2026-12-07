@@ -95,6 +95,8 @@ class CopyExecutor:
         if target.exists():raise ValueError('Target appeared after approval')
         parent=target.parent
         while not parent.exists() and parent!=parent.parent:parent=parent.parent
+        from .archive_budget import admit
+        with self.jobs.db() as c:admit(c,[entry],job_id)
         reserve=max(100*1024*1024,int(entry['fingerprint']['size']*.05))
         if shutil.disk_usage(parent).free<entry['fingerprint']['size']+reserve:raise OSError('Insufficient target space')
         temporary=target.with_name('.velvet-'+job_id+'-'+uuid.uuid4().hex+'.partial')

@@ -6,7 +6,7 @@ import time
 import threading
 from pathlib import Path
 from .media_locations import MediaLocations
-from .media_companions import destination as companion_destination
+from .media_companions import destination as companion_destination, photo_relative
 from .companion_bindings import CompanionBindings
 from .organization_jobs import OrganizationJobs,identify,no_links,root_proof
 from .organization_executor import CopyExecutor
@@ -89,13 +89,14 @@ class OrganizationService:
                 originals[str(source)]=original
                 for resource in original.get('companions',[]):
                     name=resource['name']
-                    if Path(name).name!=name:raise ValueError('伴随资源路径无效')
+                    if resource.get('kind')=='photo':photo_relative(name)
+                    elif Path(name).name!=name:raise ValueError('伴随资源路径无效')
                     resource_source=source.parent/name
                     if resource.get('shared'):
                         retained.append({'source':str(resource_source),'reason':resource.get('reason','shared_resource'),'operation':'retain'})
                         continue
                     if not resource.get('available') or 'mtime_ns' not in resource:raise ValueError('伴随资源未确认或快照过旧，请重新盘点')
-                    target=companion_destination(source,original['destination'],name)
+                    target=companion_destination(source,original['destination'],name,resource.get('kind'))
                     companions.append({'source':str(resource_source),'destination':str(target),'video_id':None,'operation':operation,'role':'companion','metadata':{'parent_source':str(source),'kind':resource_source.suffix.lower()}})
                     if payload.get('source_devices'):companions[-1].update(source_root=str(source_root),target_root=str(source_root) if operation=='keep' else row['target'])
                     resource_records[str(no_links(resource_source))]=resource
@@ -149,9 +150,11 @@ class OrganizationService:
         job=self.jobs.get(job_id)
         return (self.copy_undo.prepare if job['payload']['entries'][0]['operation']=='copy' else self.move.prepare_undo)(job_id)
 
-    def approve(self,draft_id,expected_digest):
+    def approve(self,draft_id,expected_digest,*,migration=False):
         with self.db() as c:
             stored=c.execute('SELECT payload FROM organization_drafts WHERE id=?',(draft_id,)).fetchone()
+            if stored and not migration and any(e.get('metadata',{}).get('archive_migration_batch') for e in json.loads(stored[0])['entries']):
+                raise ValueError('迁移清单需要在自动归档中单独确认')
             if c.execute('SELECT 1 FROM organization_inverses WHERE draft_id=?',(draft_id,)).fetchone():raise ValueError('反向计划需要使用撤销确认入口')
         if stored and any(e['operation']=='archive' for e in json.loads(stored[0])['entries']):raise ValueError('归档计划需要单独确认并使用归档批准入口')
         with self.db() as c:existing=c.execute('SELECT j.id FROM organization_jobs j JOIN organization_drafts d ON d.digest=j.approval_digest WHERE d.id=? AND d.digest=?',(draft_id,expected_digest)).fetchone()

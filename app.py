@@ -234,7 +234,7 @@ def identification_evidence(row):
          'source':row['source'],'candidates':candidates,'warning':warning,
          'conflict':inspect_path(path).conflict,'alternatives':list(dict.fromkeys(number_candidates(path.stem)+number_candidates(directory.name)))}
 
-def read_metadata(p,nfo_path=None):
+def read_metadata(p,nfo_path=None,*,archive=False):
  result={'code':identify_path(p),'title':fallback_title(p),'source':'filename'}
  tree=read_nfo(nfo_path or p.with_suffix('.nfo'))
  if tree is not None:
@@ -244,6 +244,9 @@ def read_metadata(p,nfo_path=None):
   result['code']=tree.findtext('num') or tree.findtext('id') or result['code']
   result['actors']=', '.join(x.text for x in tree.findall('actor/name') if x.text)
   result['tags']=', '.join(dict.fromkeys(x.text for x in tree.findall('tag')+tree.findall('genre') if x.text))
+  if archive:
+   result['original_title']=tree.findtext('originaltitle') or ''
+   result['date']=result.get('date') or tree.findtext('year') or ''
   result['source']='nfo'
  return result
 def remote_metadata(code):
@@ -923,6 +926,7 @@ def auto_archive_watcher():
    try:
     with LEASES.hold('archive-rules'):
      AUTO_ARCHIVE.tick(rescan=True,cancel=halted)
+    if not halted():AUTO_ARCHIVE.migrations.tick(cancel=halted)
    except ResourceBusy:pass
    except Exception as error:STATUS['message']='自动归档检查失败：'+type(error).__name__
   time.sleep(15)
@@ -1580,10 +1584,17 @@ class Handler(BaseHTTPRequestHandler):
    if path.startswith('/api/organization/auto-archive/'):
     action=path.rsplit('/',1)[1]
     with LEASES.hold('archive-rule'):
-     if action=='preview':return self.send(AUTO_ARCHIVE.preview(a.get('device'),a.get('target'),a.get('layout')))
-     if action=='enable' and a.get('confirmed') is True:return self.send(AUTO_ARCHIVE.enable(a.get('device'),a.get('target'),a.get('layout'),a.get('digest')))
+     args=(a.get('device'),a.get('target'),a.get('layout'))
+     if action=='migration-retry' and a.get('confirmed') is True:return self.send(AUTO_ARCHIVE.migrations.retry(a.get('id')))
+     if action=='migration-page':return self.send(AUTO_ARCHIVE.migrations.page(a.get('id'),a.get('offset',0)))
+     if action=='migration-preview':return self.send(AUTO_ARCHIVE.migrations.preview(*args,a.get('options'),a.get('digest')))
+     if action=='migration-approve' and a.get('confirmed') is True:return self.send(AUTO_ARCHIVE.migrations.approve(a.get('id'),a.get('digest')))
+     if action=='inspect':return self.send(AUTO_ARCHIVE.previews.start(*args,a.get('options')))
+     if action in ('page','cancel'):return self.send(AUTO_ARCHIVE.previews.page(a.get('id'),a.get('state','all'),a.get('offset',0),action=='cancel'))
+     if action=='preview':return self.send(AUTO_ARCHIVE.preview(*args,a.get('options')))
+     if action=='enable' and a.get('confirmed') is True:return self.send(AUTO_ARCHIVE.enable(*args,a.get('digest'),a.get('options')))
      if action=='pause':return self.send(AUTO_ARCHIVE.pause(a.get('device')))
-     if action=='correct':return self.send(AUTO_ARCHIVE.correct(a.get('device'),a.get('relative'),a.get('code'),a.get('part')))
+     if action=='correct':return self.send(AUTO_ARCHIVE.correct(a.get('device'),a.get('relative'),a.get('code'),a.get('part'),a.get('fields')))
      raise ValueError('请先预览并确认自动复制规则')
    if path=='/api/organization/selection-review':
     return self.send(ORGANIZATION.selection_review(a.get('id'),a.get('digest'),a.get('selected')))
@@ -2079,12 +2090,13 @@ def inventory_metadata(path):
  try:
   shared=path.parent/'movie.nfo'
   use_shared=shared.is_file() and not path.with_suffix('.nfo').is_file() and sum(p.suffix.lower() in {'.mp4','.mkv','.avi','.mov','.wmv','.m4v','.ts','.webm','.mpeg','.mpg','.flv'} for p in path.parent.iterdir())==1
-  local=read_metadata(path,shared if use_shared else None)
+  local=read_metadata(path,shared if use_shared else None,archive=True)
  except Exception as error:local={'title':fallback_title(path),'code':identify_path(path),'source':'filename','metadata_warning':type(error).__name__}
  candidates={'filename':path.stem,'directory':path.parent.name,'nfo':local.get('title') if local.get('source')=='nfo' else None}
  with db() as c:row=c.execute('SELECT * FROM videos WHERE path=?',(str(path),)).fetchone()
  if row:
   metadata={key:row[key] for key in ('title','code','width','height','duration','codec','source','locked_fields')}
+  if local.get('original_title'):metadata['original_title']=local['original_title']
   candidates['existing_metadata']=row['title'];metadata['candidates']=candidates
   metadata['issues']=REVIEW.snapshot([dict(row)])['files'].get(row['id'],{}).get('issues',[])
   return metadata

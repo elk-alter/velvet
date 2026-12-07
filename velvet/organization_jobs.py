@@ -153,6 +153,11 @@ class OrganizationJobs:
             if fingerprint(source)!=entry['fingerprint'] or [source.stat().st_dev,source.stat().st_ino]!=entry['source_identity']:raise ValueError('Source changed since preview')
         job_id=uuid.uuid4().hex;now=time.time()
         with self.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            existing=c.execute('SELECT id FROM organization_jobs WHERE approval_digest=?',(expected_digest,)).fetchone()
+            if existing:return existing['id']
+            from .archive_budget import admit
+            admit(c,payload['entries'])
             c.execute('INSERT OR IGNORE INTO organization_jobs VALUES(?,?,?,?,?,?)',(job_id,expected_digest,json.dumps(payload),'queued',now,now))
             job_id=c.execute('SELECT id FROM organization_jobs WHERE approval_digest=?',(expected_digest,)).fetchone()[0]
             for ordinal in range(len(payload['entries'])):c.execute('INSERT OR IGNORE INTO organization_steps(job_id,ordinal,state,updated) VALUES(?,?,?,?)',(job_id,ordinal,'pending',now))
@@ -594,6 +599,12 @@ class OrganizationJobs:
             if c.execute("SELECT 1 FROM sqlite_master WHERE name='organization_inverses'").fetchone() and c.execute('SELECT 1 FROM organization_inverses WHERE original_job_id=? AND inverse_job_id IS NOT NULL',(job_id,)).fetchone():raise ValueError('Rollback approved; original execution cannot resume')
             if c.execute('SELECT 1 FROM organization_maintenance WHERE job_id=?',(job_id,)).fetchone():raise ValueError('Job maintenance in progress')
             self._effective_execution_job(c,self.get(job_id,c))
+            from .archive_budget import admit
+            record=c.execute('SELECT payload FROM organization_jobs WHERE id=?',(job_id,)).fetchone()
+            if record:
+                remaining=[entry for entry,step in zip(json.loads(record[0])['entries'],c.execute('SELECT state,details FROM organization_steps WHERE job_id=? ORDER BY ordinal',(job_id,)))
+                           if step['state'] not in ('done','committed','binding','needs_binding') and not json.loads(step['details']).get('skip')]
+                admit(c,remaining,job_id)
             changed=c.execute("UPDATE organization_jobs SET state='queued',updated=? WHERE id=? AND state IN ('cancelled','interrupted','partial','failed','waiting')",(time.time(),job_id)).rowcount
             if changed!=1:raise ValueError('Only stopped jobs can be resumed')
             c.execute('DELETE FROM organization_control WHERE job_id=?',(job_id,))
