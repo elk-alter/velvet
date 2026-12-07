@@ -188,7 +188,7 @@ def install(source, home, data, port, *, previous_program=None, wheelhouse=None)
         slot_id = f'{app_version}-{uuid4().hex[:8]}'
         program = home / 'versions' / slot_id
         python = install_program(source, program, wheelhouse)
-        target = data.with_name(f'{data.name}-{slot_id}') if existing else data
+        target = data.with_name(f'velvet-data-{slot_id}') if existing else data
         slot = {'program': str(program), 'data': str(target), 'python': python, 'version': app_version, 'port': port}
         if before:
             stop(data, 60)

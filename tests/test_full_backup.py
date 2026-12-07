@@ -18,6 +18,15 @@ class FullBackupTests(unittest.TestCase):
         (self.data/'settings.json').write_text('{"fixture":"private-test-value"}')
         (self.data/'analysis').mkdir();(self.data/'analysis'/'fixture.jpg').write_bytes(b'synthetic image cache')
 
+    def test_restore_after_many_upgrades_keeps_a_usable_rollback_directory(self):
+        data=self.data.with_name('v'*232)
+        self.data.rename(data)
+        archive=self.root/'backup.zip'
+        create(data,archive)
+        result=restore(data,archive)
+        self.assertTrue((Path(result['rollback'])/'library.db').is_file())
+        self.assertTrue((data/'library.db').is_file())
+
     def test_full_restore_preserves_both_databases_config_and_optional_cache(self):
         archive=self.root/'backup.zip';create(self.data,archive,True)
         self.assertEqual(verify(archive), {'verified': True, 'files': 4, 'cache': True, 'contains_credentials': True})

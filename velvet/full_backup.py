@@ -173,7 +173,7 @@ def restore(data, archive_path,reconciliation=None):
                 connection.commit()
         watermark=ensure_video_ids(lambda:closing(sqlite3.connect(stage/'library.db')),stage,minimum=watermark)
         offline(data)
-        rollback = data.with_name(data.name+'.before-'+uuid.uuid4().hex)
+        rollback = data.with_name('velvet.before-'+uuid.uuid4().hex)
         copy_audits(data,stage)
         local_lan = data / 'lan' / 'listener.dat'
         if local_lan.exists():

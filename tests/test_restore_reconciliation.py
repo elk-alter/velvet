@@ -114,7 +114,7 @@ class RestoreReconciliationTests(unittest.TestCase):
         other=self.root/'other.zip';create(self.app.DATA,other)
         archive.write_bytes(other.read_bytes())
         with self.assertRaises(ValueError):restore(self.app.DATA,archive,report)
-        self.assertFalse(list(self.root.glob('data.before-*')))
+        self.assertFalse(list(self.root.glob('*.before-*')))
 
     def test_move_checkpoint_histories_require_inverse_and_reconcile_without_media_write(self):
         for checkpoint in ('staging','staged','committing','published','committed','bound'):
