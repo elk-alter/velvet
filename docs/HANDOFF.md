@@ -1,8 +1,8 @@
 # Velvet 开发接力
 
-## 下一版 Beta.10 自动归档
+## Beta.10 已发布并部署
 
-开发分支已接入空间试算、电影命名、成组写真与固定迁移清单。归档预览和执行共享附件路径映射。Windows 定向回归用 `python -m unittest tests.test_beta10_archive tests.test_auto_archive`，第二个合成卷由 `VELVET_TEST_SECOND_VOLUME` 指定。桌面与 390px 使用 `python scripts/check_auto_archive_browser.py`。5 万条归档试算、跨卷中断恢复和旧版回退已有专项证据，见版本验收记录。[需求、实施顺序与验收样例](BETA10-AUTO-ARCHIVE.md)
+Beta.10 已公开预发布，标签指向 `b68f33f`。日用 8765 已从公开 Windows 包升级，保留 Beta.9 回退槽和升级前备份。此版已接入空间试算、电影命名、成组写真与固定迁移清单。归档预览和执行共享附件路径映射。Windows 定向回归用 `python -m unittest tests.test_beta10_archive tests.test_auto_archive`，第二个合成卷由 `VELVET_TEST_SECOND_VOLUME` 指定。桌面与 390px 使用 `python scripts/check_auto_archive_browser.py`。5 万条归档试算、跨卷中断恢复和旧版回退已有专项证据，见版本验收记录。[需求、实施顺序与验收样例](BETA10-AUTO-ARCHIVE.md)
 
 ## Beta.9 存量硬盘已发布并部署
 

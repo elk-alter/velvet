@@ -6,7 +6,7 @@
 |---|---|
 |当前已发布能力|[功能](FEATURES.md)及对应版本说明，仍须核对代码|
 |Beta.10 自动归档空间、命名与迁移|[B10-01–05 设计与验收](BETA10-AUTO-ARCHIVE.md)|
-|Beta.8 自动归档、Beta.9 存量硬盘、Beta.11 NAS|[需求与验收](POST-ALPHA-PLAN.md)|
+|Beta.8 自动归档、Beta.9 存量硬盘、Beta.10 电影与写真归档、Beta.11 NAS|[需求与验收](POST-ALPHA-PLAN.md)|
 |迭代顺序|[路线图](ROADMAP.md)|
 |Alpha 收口、Beta 到稳定版验收|[后续迭代计划](POST-ALPHA-PLAN.md)|
 |Windows 局域网访问|[B1-06 与 LAN-01–06](LAN-ACCESS-REQUIREMENTS.md)|
@@ -38,7 +38,7 @@
 
 ## 范围
 
-alpha.16 是当前公开版本。Alpha 收口以及 beta.1–4 和 rc.1 的需求按 [后续计划](POST-ALPHA-PLAN.md) 推进。既有交付范围和证据保留在各自的版本文档。A14-06、A7-10 和 A15-05 随实际设备继续验收。
+Beta.10 是当前公开预发布版本。后续 NAS 与 RC 验收按[后续计划](POST-ALPHA-PLAN.md)推进。既有交付范围和证据保留在各自的版本文档。A14-06、A7-10 和 A15-05 随实际设备继续验收。
 
 ## 使用Skill
 
