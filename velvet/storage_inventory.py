@@ -240,9 +240,9 @@ class StorageInventory:
         return file_id
 
     def annotate(self, device_id, relative, annotation):
-        if not isinstance(annotation,dict) or set(annotation)-{'title','kind','number','collection'}:raise ValueError('只允许修正整理建议，不修改片库关系')
+        if not isinstance(annotation,dict) or set(annotation)-{'title','kind','number','collection','archive_code'}:raise ValueError('只允许修正整理建议，不修改片库关系')
         if annotation.get('kind','unconfirmed') not in ('unconfirmed','movie','version','part','episode','collection'):raise ValueError('关系类型无效')
-        for key in ('title','collection'):
+        for key in ('title','collection','archive_code'):
             if key in annotation and (not isinstance(annotation[key],str) or len(annotation[key])>200):raise ValueError('建议文字过长')
         if annotation.get('number') is not None and (type(annotation['number']) is not int or not 1<=annotation['number']<=999):raise ValueError('序号应为1–999')
         with self.db() as c:
@@ -250,10 +250,15 @@ class StorageInventory:
             c.execute('INSERT OR REPLACE INTO inventory_annotations VALUES(?,?,?)',(device_id,relative,json.dumps(annotation)))
 
     def effective_metadata(self, row):
+        with self.db() as c:
+            annotation=c.execute('SELECT payload FROM inventory_annotations WHERE device_id=? AND relative_path=?',(row['device_id'],row['relative_path'])).fetchone()
+        return self.annotated_metadata(row,annotation['payload'] if annotation else None)
+
+    @staticmethod
+    def annotated_metadata(row,annotation):
         metadata=json.loads(row['metadata'])
-        with self.db() as c:annotation=c.execute('SELECT payload FROM inventory_annotations WHERE device_id=? AND relative_path=?',(row['device_id'],row['relative_path'])).fetchone()
         if annotation:
-            correction=json.loads(annotation['payload']);metadata['organization_annotation']=correction
+            correction=json.loads(annotation);metadata['organization_annotation']=correction
             # Keep locked library metadata intact. This annotation belongs only to the proposal.
             metadata['relationship']=dict(metadata.get('relationship',{}),**{k:v for k,v in correction.items() if k!='title'},manual_required=False)
         return metadata
@@ -293,7 +298,7 @@ class StorageInventory:
             c.execute('INSERT OR REPLACE INTO storage_root_proofs VALUES(?,?,?,?,?)',(device_id,candidate['identity'],candidate['file_id'],candidate['root'],time.time()))
         return self.device(device_id)
 
-    def scan(self, device_id, cancel=lambda: False, progress=lambda **_: None, hashing=False):
+    def scan(self, device_id, cancel=lambda: False, progress=lambda **_: None, hashing=False, *, reuse_metadata=False):
         device = self.device(device_id); root = Path(device['root'])
         if is_archive_path(root,archive_roots(self.db)):raise ValueError('归档目录不参与默认盘点，请按归档任务恢复')
         if not root.is_dir() or volume_identity(root)[0] != device['identity']:
@@ -353,7 +358,7 @@ class StorageInventory:
                             if cancel():
                                 state = 'cancelled'; break
                             digest = h.hexdigest()
-                        metadata = self.metadata(path)
+                        metadata = json.loads(old['metadata']) if unchanged and reuse_metadata else self.metadata(path)
                         metadata.setdefault('candidates',{'filename':path.stem,'directory':path.parent.name})
                         metadata.setdefault('confidence','manual' if metadata.get('locked_fields') not in (None,'[]',[]) else 'matched' if metadata.get('source') not in ('filename','',None) else 'needs_review')
                         match=re.search(r'(?i)(?:part|cd|disc|episode|ep|第)[ ._-]*(\d{1,3})',path.stem)
@@ -400,7 +405,7 @@ class StorageInventory:
     def plan(self, device_id, raw_target, layout='title',operation='copy',*,snapshot_id=None,relatives=None,persist=True):
         if operation not in ('copy','move','keep'):raise ValueError('未知整理操作')
         keeping=operation=='keep'
-        if layout not in ('title', 'preserve', 'version', 'episode'):
+        if layout not in ('title', 'preserve', 'version', 'episode', 'code', 'actor-code'):
             raise ValueError('未知整理模板')
         if not keeping and (not isinstance(raw_target,str) or not raw_target.strip()):raise ValueError('请填写独立目标目录')
         device = self.device(device_id); source = Path(device['root'])
@@ -413,19 +418,35 @@ class StorageInventory:
             latest = c.execute("SELECT * FROM inventory_snapshots WHERE device_id=? AND state IN ('done','partial')"+(' AND id=?' if snapshot_id else '')+' ORDER BY created DESC LIMIT 1', (device_id,snapshot_id) if snapshot_id else (device_id,)).fetchone()
             if not latest:raise ValueError('先完成一次盘点')
             rows = [dict(r) for r in c.execute('SELECT * FROM inventory_files WHERE device_id=? AND snapshot=? ORDER BY relative_path', (device_id, latest['id']))]
+            annotations=dict(c.execute('SELECT relative_path,payload FROM inventory_annotations WHERE device_id=?',(device_id,)))
+            catalogue={}
+            if layout in ('code','actor-code'):
+                paths=[str(source/row['relative_path']) for row in rows]
+                for start in range(0,len(paths),500):
+                    batch=paths[start:start+500]
+                    query='SELECT path,title,code,actors,studio,date,plot,tags,locked_fields,source FROM videos WHERE path IN ('+','.join('?' for _ in batch)+')'
+                    catalogue.update((r['path'],dict(r)) for r in c.execute(query,batch))
         if relatives is not None:
             allowed=set(relatives);rows=[row for row in rows if row['relative_path'] in allowed]
             if len(rows)!=len(allowed):raise ValueError('固定盘点中的所选条目已失效')
         entries = []; destinations = set();path_cache={}
         allowed_sources={owned_path(source/row['relative_path']) for row in rows} if operation=='move' else set()
         for row in rows:
-            metadata = self.effective_metadata(row); relative = Path(row['relative_path'])
+            metadata = self.annotated_metadata(row,annotations.get(row['relative_path'])); relative = Path(row['relative_path'])
             title = metadata.get('organization_annotation',{}).get('title') or metadata.get('title') or relative.parent.name or relative.stem
             destination = target/relative if layout == 'preserve' else target/safe_component(title)/safe_component(relative.name)
             if layout=='version':destination=target/safe_component(title)/safe_component(str(metadata.get('height') or 'unknown')+'p-'+str(metadata.get('codec') or 'unknown'))/safe_component(relative.name)
             if layout=='episode':destination=target/safe_component(metadata.get('relationship',{}).get('collection') or relative.parent.name or title)/('Episode '+str(metadata.get('relationship',{}).get('number') or 'unknown').zfill(2))/safe_component(relative.name)
+            archive_issue=''
+            if layout in ('code','actor-code'):
+                from .archive_naming import archive_destination
+                current=catalogue.get(str(source/relative))
+                if current:metadata.update(dict(current))
+                proposed,archive_issue=archive_destination(target,source/relative,metadata,layout,safe_component)
+                if proposed:destination=proposed
             if keeping:destination=source/relative
             conflicts=[] if keeping else destination_conflicts(destination,destinations,allowed=allowed_sources,cache=path_cache)
+            if archive_issue:conflicts.append(archive_issue)
             try:
                 stamp=(source/relative).stat()
                 if (stamp.st_size,stamp.st_mtime_ns)!=(row['size'],row['mtime_ns']):conflicts.append('source_changed')
@@ -433,6 +454,16 @@ class StorageInventory:
             except OSError:conflicts.append('source_unavailable')
             entries.append({'relative': row['relative_path'], 'source':str(source/relative), 'destination': str(destination), 'size': row['size'], 'mtime_ns': row['mtime_ns'], 'digest': row['digest'], 'operation': 'keep_proposal_only' if keeping else 'copy_proposal_only', 'conflicts': conflicts,
                             'reason': 'keep_original_location' if keeping else 'preserve_original' if layout=='preserve' else 'metadata_or_directory_title', 'metadata_source':metadata.get('source','unknown'), 'needs_review': True, 'source_metadata':metadata, 'companions': json.loads(row['companions'])})
+        if layout in ('code','actor-code'):
+            from collections import Counter
+            counts=Counter(destination_key(Path(e['destination']).with_suffix('')) for e in entries)
+            excluded_roots=[Path(p).resolve() for p in self.excluded()]
+            for entry in entries:
+                if counts[destination_key(Path(entry['destination']).with_suffix(''))]>1:
+                    entry['conflicts'].append('同一作品或分段有多个候选文件')
+                if any(Path(entry['source']).is_relative_to(p) for p in excluded_roots):
+                    entry['conflicts'].append('来源目录已排除')
+                entry['companions']=[r for r in entry['companions'] if Path(r['name']).suffix.lower()!='.nfo']
         space={'required':0,'reserve':0,'sufficient':True,'files_unchanged':True} if keeping else target_space(entries,target,operation)
         plan_id = uuid.uuid4().hex
         payload = {'entries': entries, 'bytes': sum(r['size'] for r in rows), 'source_unchanged': not any(any(issue in entry['conflicts'] for issue in ('source_changed','source_unavailable','device_mismatch')) for entry in entries), 'source_root':str(source),'device_id':device_id,'device_alias':device['alias'],'source_device_identity':device['identity'], 'snapshot_created':latest['created'], 'executable': False, 'layout': layout,'space':space}

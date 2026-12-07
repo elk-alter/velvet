@@ -41,3 +41,5 @@ Velvet 使用 Python、SQLite 和原生 Web 技术。AI 参与开发、测试与
 后续开发按路线图推进，版本变更集中记录在 CHANGELOG 和 GitHub Releases。 [路线图](docs/ROADMAP.md) · [CHANGELOG](CHANGELOG.md) · [Releases](https://github.com/elk-alter/velvet/releases)
 
 以 GPL-3.0 许可发布。 [许可证](LICENSE) · [第三方说明](NOTICE) · [安全反馈](SECURITY.md)
+
+自动归档的 Windows 开发候选及后续硬盘整理、NAS 迁移计划见[路线图](docs/ROADMAP.md)。

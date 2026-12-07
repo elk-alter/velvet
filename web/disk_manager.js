@@ -16,6 +16,7 @@ function diskPreflightNotice(preflight){if(!preflight)return '';if(preflight.fil
 function diskResourceLabel(entry){return entry.role==='companion'?'伴随资源':'视频'}
 function diskPaths(entry){if(entry.operation==='archive')return `<div class="diskPaths"><span class="path">${esc(entry.source)}</span><span class="diskArrow" aria-label="归档到">→</span><span class="path">${esc(entry.destination)}</span></div><p class="muted">保留的已验证副本</p><p class="path">${esc(entry.archive_guard.path)}</p>`;if(entry.operation==='keep')return `<p class="muted">保留当前位置，仅校验和关联资料</p><p class="path">${esc(entry.source)}</p>`;if(entry.operation==='unbind_copy')return `<p class="muted">解除绑定，文件保留</p><p class="path">${esc(entry.source)}</p>${entry.role==='companion'?'<p class="muted">解除此资源与作品的关联，作品资料保留。</p>':`<p class="muted">${entry.replacement?'撤销后的默认播放位置':'默认播放位置保持'}</p><p class="path">${esc(entry.destination)}</p>`}`;return `<div class="diskPaths"><span class="path">${esc(entry.source)}</span><span class="diskArrow" aria-label="整理到">→</span><span class="path">${esc(entry.destination)}</span></div>`}
 async function renderDiskWorkspace(route,params){
+ if(route==='auto-archive')return AutoArchiveView.render();
  if(route==='storage')return diskDevices();
  if(route==='storage-reconnect')return diskReconnect(params);
  if(route==='storage-files')return diskFiles(params);
@@ -49,6 +50,7 @@ async function diskDevices(){
    ${device.online?`<button data-id="${device.id}" onclick="diskScan(this)" ${device.latest_snapshot?.state==='running'?'disabled':''}>盘点</button>`:`<button id="disk-reconnect-${device.id}" class="accent" data-id="${device.id}" onclick="diskGo('storage-reconnect',this.dataset.id)">重连位置</button>`}
    <button id="disk-plan-${device.id}" data-id="${device.id}" ${device.online?'':'disabled'} onclick="diskGo('organization-plan',this.dataset.id)">制定计划</button></div></article>`).join('');
  renderManagerShell('硬盘管理',`<div class="row diskHomeActions"><button class="accent" onclick="DirectoryPicker.open({register:true})">添加盘点目录</button><button onclick="showStorageComparisons()">跨盘重复与版本比较</button>
+  ${data.archive_review?`<button onclick="goManage('auto-archive')">归档待确认（${Number(data.archive_review)}）</button>`: ''}
   <button id="disk-open-scope" onclick="diskBrowseHomeScope()">查看选中位置</button>
   <button id="disk-scan-scope" onclick="diskScanHomeScope()">盘点选中位置</button></div><div id="diskBatchProgress" role="status"></div>`+recover+
   `<div class="diskDeviceGrid">${devices||'<p class="muted">添加一个目录，开始盘点硬盘中的视频。</p>'}</div>`);

@@ -25,6 +25,7 @@ UI_ASSETS={
  '/':('index.html','text/html'),
  '/catalog_tools.js':('catalog_tools.js','text/javascript'),
  '/management.js':('management.js','text/javascript'),
+ '/auto_archive.js':('auto_archive.js','text/javascript'),
  '/disk_manager.js':('disk_manager.js','text/javascript'),
  '/disk_selection.js':('disk_selection.js','text/javascript'),
  '/disk_file_view.js':('disk_file_view.js','text/javascript'),
@@ -200,6 +201,8 @@ from velvet.disk_relink import DiskRelink
 INVENTORY=StorageInventory(db,lambda path:inventory_metadata(path),LIBRARIES.exclusions,DiskRelink.remember)
 from velvet.organization_service import OrganizationService
 ORGANIZATION=OrganizationService(db,INVENTORY)
+from velvet.auto_archive import AutoArchive
+AUTO_ARCHIVE=AutoArchive(db,INVENTORY,ORGANIZATION,LIBRARIES,DATA)
 RELINK=DiskRelink(INVENTORY,ORGANIZATION.locations,LIBRARIES,LEASES)
 from velvet.inventory_query import InventoryQuery,InventoryQueryChanged
 INVENTORY_QUERY=InventoryQuery(INVENTORY)
@@ -912,6 +915,17 @@ def watcher():
   except Exception as e:STATUS['message']='扫描失败：'+str(e)
   time.sleep(max(30,int(config()['interval'])))
 
+def auto_archive_watcher():
+ while True:
+  halted=lambda:RESTORING.is_set() or SHUTTING_DOWN.is_set()
+  if not halted():
+   try:
+    with LEASES.hold('archive-rules'):
+     AUTO_ARCHIVE.tick(rescan=True,cancel=halted)
+   except ResourceBusy:pass
+   except Exception as error:STATUS['message']='自动归档检查失败：'+type(error).__name__
+  time.sleep(15)
+
 def scheduled_backups():
  while True:
   if not RESTORING.is_set() and not SHUTTING_DOWN.is_set():
@@ -1324,6 +1338,7 @@ class Handler(BaseHTTPRequestHandler):
     movie=MOVIE_DETAILS.for_edit(ident,query['max_files'][0]) if 'max_files' in query else BROWSE.movie(ident);videos=[part for version in movie['_versions'] for part in version['_parts']]
     return self.send({'movie':movie,'review':REVIEW.snapshot(videos,[movie])})
    if path=='/api/library-revision':return self.send({'instance':hashlib.sha256(TOKEN.encode()).hexdigest(),'revision':DB_REVISION,'scan':dict(STATUS),'review_running':REVIEW.lock.locked()})
+   if path=='/api/organization/auto-archive':return self.send(dict(AUTO_ARCHIVE.status(),available=not NAS))
    if path.startswith('/api/organization/'):
     query=parse_qs(urlparse(self.path).query);value=lambda key,default='':query.get(key,[default])[0]
     if path=='/api/organization/preview':return self.send(ORGANIZATION.preview(value('id'),value('offset',0),value('limit',50)))
@@ -1341,7 +1356,7 @@ class Handler(BaseHTTPRequestHandler):
     if path=='/api/storage/indexed-file':return self.send(STORAGE_FILES.indexed_file(value('id'),value('location'),value('resource_offset',0)))
     if path=='/api/storage/video':return self.send(STORAGE_FILES.locations(value('id'),value('offset',0),value('limit',20)))
     return self.send(STORAGE_FILES.locate(value('id'),value('location')))
-   if path=='/api/storage':return self.send({'devices':INVENTORY.devices()})
+   if path=='/api/storage':return self.send({'devices':INVENTORY.devices(),'archive_review':AUTO_ARCHIVE.attention()})
    if path=='/api/storage/scan-batch':
     ident=parse_qs(urlparse(self.path).query).get('id',[''])[0]
     return self.send({'batch':INVENTORY.scan_batch(ident)})
@@ -1560,6 +1575,14 @@ class Handler(BaseHTTPRequestHandler):
     return self.send(GOVERNANCE.actors(a,action))
    if path=='/api/library/collection-cover':
     return self.send(BROWSE.set_collection_cover(a.get('collection'),a.get('video_id')))
+   if path.startswith('/api/organization/auto-archive/'):
+    action=path.rsplit('/',1)[1]
+    with LEASES.hold('archive-rule'):
+     if action=='preview':return self.send(AUTO_ARCHIVE.preview(a.get('device'),a.get('target'),a.get('layout')))
+     if action=='enable' and a.get('confirmed') is True:return self.send(AUTO_ARCHIVE.enable(a.get('device'),a.get('target'),a.get('layout'),a.get('digest')))
+     if action=='pause':return self.send(AUTO_ARCHIVE.pause(a.get('device')))
+     if action=='correct':return self.send(AUTO_ARCHIVE.correct(a.get('device'),a.get('relative'),a.get('code'),a.get('part')))
+     raise ValueError('请先预览并确认自动复制规则')
    if path=='/api/organization/selection-review':
     return self.send(ORGANIZATION.selection_review(a.get('id'),a.get('digest'),a.get('selected')))
    if path=='/api/organization/prepare':
@@ -1849,7 +1872,7 @@ class Handler(BaseHTTPRequestHandler):
        result={key:report[key] for key in ('id','digest','ready','backup')}
        result.update(problems=report['problems'][:50],problem_count=len(report['problems']),verified_count=len(report['files']),retained_count=len(report['retained_files']),retained_files=[{'path':item['path']} for item in report['retained_files'][:50]])
       else:
-       rollback=CORE.restore(a['name'],a.get('reconciliation'));ensure_manual_card_flags();ensure_scrape_job_indexes();REVIEW.ensure(recover=True);ARTWORK.ensure(recover=True);DIRECTORY_POLICY.ensure();JOURNAL.ensure();JOURNAL.recover();INVENTORY.ensure();LEASES.ensure();LEASES.recover();ORGANIZATION.__init__(db,INVENTORY);INVENTORY_QUERY.__init__(INVENTORY);BROWSE.__init__(db,CORE,LIBRARIES,DIRECTORY_POLICY,library_config,project=projection_presentation,write_guard=DB_MUTEX);MOVIE_DETAILS.__init__(BROWSE,REVIEW);DISCOVERY.ensure();ORGANIZATION.locations.migrate();ORGANIZATION.jobs.recover()
+       rollback=CORE.restore(a['name'],a.get('reconciliation'));ensure_manual_card_flags();ensure_scrape_job_indexes();REVIEW.ensure(recover=True);ARTWORK.ensure(recover=True);DIRECTORY_POLICY.ensure();JOURNAL.ensure();JOURNAL.recover();INVENTORY.ensure();LEASES.ensure();LEASES.recover();ORGANIZATION.__init__(db,INVENTORY);AUTO_ARCHIVE.ensure(restored=True);INVENTORY_QUERY.__init__(INVENTORY);BROWSE.__init__(db,CORE,LIBRARIES,DIRECTORY_POLICY,library_config,project=projection_presentation,write_guard=DB_MUTEX);MOVIE_DETAILS.__init__(BROWSE,REVIEW);DISCOVERY.ensure();ORGANIZATION.locations.migrate();ORGANIZATION.jobs.recover()
        with db() as c:
         if 'engine' not in {r[1] for r in c.execute('PRAGMA table_info(scrape_jobs)')}:c.execute("ALTER TABLE scrape_jobs ADD COLUMN engine TEXT DEFAULT ''")
     finally:
@@ -2173,6 +2196,7 @@ if __name__=='__main__':
  JOURNAL.reconcile_sources(uncertain_remote=True)
  REVIEW.resume()
  if not NAS:ORGANIZATION.start()
+ if not NAS:threading.Thread(target=auto_archive_watcher,daemon=True).start()
  threading.Thread(target=watcher,daemon=True).start()
  threading.Thread(target=scheduled_backups,daemon=True).start()
  threading.Thread(target=amane_watcher,daemon=True).start()

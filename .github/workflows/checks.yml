@@ -58,7 +58,7 @@ jobs:
       - name: Rehearse upgrade and rollback from the supported Alpha baselines and recent Beta releases
         if: runner.os == 'Windows'
         run: |
-          foreach ($version in @('v0.1.0-alpha.15', 'v0.1.0-alpha.16', 'v0.1.0-beta.3', 'v0.1.0-beta.4')) {
+          foreach ($version in @('v0.1.0-alpha.15', 'v0.1.0-alpha.16', 'v0.1.0-beta.3', 'v0.1.0-beta.4', 'v0.1.0-beta.7')) {
             python scripts/rehearse_upgrade.py --baseline $version 2>&1 | Tee-Object -FilePath upgrade.log -Append
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
@@ -74,6 +74,8 @@ jobs:
           python scripts/check_actor_profile.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/check_card_preview.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/check_auto_archive_browser.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/check_lan_browser.py 2>&1 | Tee-Object -FilePath browser.log
           exit $LASTEXITCODE

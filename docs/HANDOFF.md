@@ -1,5 +1,9 @@
 # Velvet 开发接力
 
+## Beta.8 自动归档候选
+
+归档规则由硬盘管理页进入。规则、任务关联和后补附件位于 velvet/auto_archive.py。用独立资料运行 `python -m unittest tests.test_auto_archive`；Windows 浏览器验收运行 `python scripts/check_auto_archive_browser.py`，需要 Node 可找到 Playwright 与本机 Edge。Beta.9、Beta.10 的取舍及验收分列在[迭代计划](POST-ALPHA-PLAN.md)。发布和实机状态见[交付台账](DELIVERY-STATUS.md)。
+
 ## Beta.7 已部署
 
 2026-12-07，`0.1.0-beta.7` 已公开预发布，本机 8765 已从与公开附件一致的 Windows ZIP 升级，保留 Beta.6 回滚副本。PICO 4 和 iPhone Safari 实测已完成。[公开预发布](https://github.com/elk-alter/velvet/releases/tag/v0.1.0-beta.7) · [交付台账](DELIVERY-STATUS.md)

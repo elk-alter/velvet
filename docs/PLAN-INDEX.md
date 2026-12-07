@@ -5,6 +5,7 @@
 |问题|权威文档|
 |---|---|
 |当前已发布能力|[功能](FEATURES.md)及对应版本说明，仍须核对代码|
+|Beta.8 自动归档、Beta.9 存量硬盘、Beta.10 NAS|[需求与验收](POST-ALPHA-PLAN.md)|
 |迭代顺序|[路线图](ROADMAP.md)|
 |Alpha 收口、Beta 到稳定版验收|[后续迭代计划](POST-ALPHA-PLAN.md)|
 |Windows 局域网访问|[B1-06 与 LAN-01–06](LAN-ACCESS-REQUIREMENTS.md)|

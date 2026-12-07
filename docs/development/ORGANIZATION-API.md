@@ -172,3 +172,9 @@ storage_root_proofs是新增登记证据，不改变物理任务批准。已批�
 | GET /api/organization/recovery-options | id | roots 按批准清单的原根路径列出已登记候选的 alias、path，仅供选择。后续仍调用 recovery-map-preview、recovery-map，再继续任务或预览撤销。 |
 
 详情查询使用原有 compare=1。每个版本的 parts_evidence 包含已知缺段数量 gap_count、至多五组 gaps、离线分段数 offline、与当前索引相符的盘点段数 inventory_parts 及外挂字幕格式 subtitle_formats。quality_evidence 按人工标记、自动待复核和自动已确认归类并列出影响段数，已忽略及过期发现不计入。数据取自 SQLite，比较请求无需打开媒体文件。
+
+## Beta.8 自动归档规则
+
+管理员从硬盘管理配置规则。GET /api/organization/auto-archive 返回规则、待处理项和最近任务。POST /api/organization/auto-archive/preview 提交 device、target 和 layout（code 或 actor-code），返回预计文件数、字节、待确认项、去向与摘要。enable 提交相同参数、digest 和 confirmed:true。目标必须是已存在的独立目录。pause 停止生成新任务；已批准任务仍从整理任务页控制。correct 接受 device、relative、code 和可选 part，修正该位置的归档建议。
+
+规则绑定来源与目标的卷及目录身份。后台固定每个复制清单，通过既有执行器校验、发布与绑定。SQLite 持久化规则、固定草稿和原整理任务的关联，重启沿用同一批准。数据库恢复后规则暂停。源文件的后续移动继续通过独立的源文件归档接口。

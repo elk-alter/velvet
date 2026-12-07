@@ -40,3 +40,8 @@ From the checkout root, run a focused test with `python -m unittest tests.test_a
 - Exercise the Windows ZIP from the candidate commit with the documented installer rehearsal. Confirm the active code and data directory after upgrade and rollback. For LAN changes check administrator writes, viewer denial on protected URLs, certificate trust, and an independent device. Record a loopback test and a physical device result separately.
 - Keep private paths, real images, media, runtime data, OCR output, and credentials out of commits and reports. Check relevant tests and actual browser behavior. Use release.py --check for tracked or staged public files and run tests separately.
 - Report implemented, accepted, merged, released, and deployed as separate facts. Follow existing user authorization for publishing and runtime operations. For an authorized upgrade, verify the process, drain work safely, back up data, preserve automation settings, and verify the new health response.
+
+
+## Automatic archive rules
+
+For B8–B9 work, exercise the disk-management rule screen against a synthetic registered source and a disjoint target. Check both the source bytes and the existing video identity after copy, repeat scan, loss of the mounted directory, and restore. A confirmed rule may authorize future verified copies within its recorded roots. Moving originals still requires a separately approved fixed plan. Verify late artwork without creating another media job. Use the linked version requirements for release gates.

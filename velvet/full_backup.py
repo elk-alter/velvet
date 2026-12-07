@@ -167,6 +167,10 @@ def restore(data, archive_path,reconciliation=None):
                 permit=approve_report(current,incoming,previous,file_hash(archive_path),settings_signature(data))
                 require_reconciled_files(current,permit,'current')
         with closing(sqlite3.connect(stage/'library.db')) as connection:require_reconciled_files(connection,permit,'incoming')
+        with closing(sqlite3.connect(stage/'library.db')) as connection:
+            if connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='auto_archive_rules'").fetchone():
+                connection.execute("UPDATE auto_archive_rules SET enabled=0,message='恢复后请重新预览并启用'")
+                connection.commit()
         watermark=ensure_video_ids(lambda:closing(sqlite3.connect(stage/'library.db')),stage,minimum=watermark)
         offline(data)
         rollback = data.with_name(data.name+'.before-'+uuid.uuid4().hex)
