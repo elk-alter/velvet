@@ -9,7 +9,12 @@ from .organization_preflight import valid_component
 def archive_destination(target, source, metadata, layout, sanitize):
     identified = inspect_path(source)
     code = (metadata.get('code') or identified.code or '').strip()
-    locked = 'code' in json.loads(metadata.get('locked_fields') or '[]')
+    locks = metadata.get('locked_fields') or []
+    if isinstance(locks,str):
+        try:locks=json.loads(locks)
+        except ValueError:return None, '需要核对资料锁'
+    if not isinstance(locks,list):return None, '需要核对资料锁'
+    locked = 'code' in locks
     manual=metadata.get('organization_annotation',{}).get('archive_code')
     if manual:
         code=manual

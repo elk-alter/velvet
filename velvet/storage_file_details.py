@@ -108,7 +108,9 @@ class StorageFileDetails:
             status='offline';current=None
             known_identity=bool(identity and identity!='legacy-unknown')
             try:
-                volume=Path(path.anchor) if path.anchor else path.parent
+                volume=path.parent
+                while not volume.exists() and volume!=volume.parent:
+                    volume=volume.parent
                 if volume.is_dir():
                     if known_identity and volume_identity(volume)[0]!=identity:status='device_changed'
                     else:

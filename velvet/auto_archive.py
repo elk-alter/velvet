@@ -206,6 +206,12 @@ class AutoArchive:
         device,target,layout=rule['device'],rule['target'],rule['layout']
         source=self.inventory.device(device)['root']
         expected=json.loads(rule['proofs'])
+        if not self.libraries.owner(target,self.libraries.policies()) or any(
+                Path(target).is_relative_to(Path(path)) for path in self.libraries.exclusions()):
+            self.pause(device)
+            with self.db() as c:
+                c.execute('UPDATE auto_archive_rules SET message=? WHERE device=?',('目标已移除或排除，重新启用前请核对媒体库',device))
+            return
         if [proof(source),proof(target)]!=expected:
             raise ValueError('目录身份已变化，请重新预览并启用')
         with self.db() as c:

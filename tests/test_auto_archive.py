@@ -150,3 +150,12 @@ class ArchiveTests(unittest.TestCase):
         with self.app.db() as c:self.assertEqual(c.execute('SELECT COUNT(*) FROM organization_plans').fetchone()[0],0)
         self.archive.tick()
         self.assertEqual(len(self.archive.status()['jobs']),1)
+
+    def test_removing_destination_from_library_pauses_unattended_writes(self):
+        (self.source/'DEMO-108.mp4').write_bytes(b'synthetic')
+        self.enable(self.scan())
+        self.app.LIBRARIES.remove(str(self.target))
+        self.archive.tick()
+        self.assertFalse(self.archive.status()['rules'][0]['enabled'])
+        self.assertEqual(self.archive.status()['jobs'],[])
+        self.assertEqual(list(self.target.iterdir()),[])

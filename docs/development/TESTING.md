@@ -1,5 +1,10 @@
 # 测试与验证规范
 
+## 自动归档
+
+用 `python -m unittest tests.test_auto_archive tests.test_media_locations` 覆盖启用摘要、双根身份、补资料、容量错误、编号修正、复制断点和位置迁移。Edge 验收使用 `python scripts/check_auto_archive_browser.py`，在临时实例的 390px 与桌面视口核对启用、刷新、暂停。执行整版进程测试时，Windows 使用能直接终止实际服务进程的 Python 解释器；虚拟环境重定向器可能先退出，留下被子进程持有的临时目录锁。
+
+
 ## PICO 4 头显播放
 
 Windows 上运行 `python scripts/check_lan_browser.py`。隔离 HTTPS 环境使用合成视频验证管理员和观看账号从详情全屏播放当前文件、全屏被拒后的提示和内嵌播放，以及手机播放器的授权串流。模拟 XR 会话与头部姿态，使用真实 WebGL 和双色视频验证左右眼、转身后的 180° 黑边、360° 环绕及退出。头显验收分别记录原生控件全屏、详情快捷按钮和 WebXR 投影的实机表现。
