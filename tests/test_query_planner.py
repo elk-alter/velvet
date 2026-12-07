@@ -93,7 +93,7 @@ class QueryPlannerTests(unittest.TestCase):
         import tempfile
         from velvet.organization_jobs import root_proof
         with tempfile.TemporaryDirectory(dir=os.environ.get('VELVET_TEST_SECOND_VOLUME')) as folder:
-            other=Path(folder)/'Incoming'
+            other=Path(folder).resolve()/'Incoming'
             other.mkdir()
             (other/'Second.mp4').write_bytes(b'second disk fixture')
             if not root_proof(other):

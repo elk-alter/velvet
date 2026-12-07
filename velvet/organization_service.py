@@ -374,7 +374,7 @@ class OrganizationService:
                  zip(job['payload']['entries'][offset:offset+limit],job['steps'][offset:offset+limit])]
         outcomes={}
         for entry,step in zip(job['payload']['entries'],job['steps']):
-            root=entry.get('source_root') or job['payload']['source_root']
+            root=entry.get('source_root') or job['payload'].get('source_root') or str(Path(entry['source']).parent)
             source=outcomes.setdefault(root,{'root':root,'videos':0,'companions':0,'bytes':0,'done':0,'skipped':0,'remaining':0})
             source['companions' if entry.get('role')=='companion' else 'videos']+=1
             source['bytes']+=entry['fingerprint']['size']
