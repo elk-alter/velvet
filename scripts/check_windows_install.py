@@ -28,7 +28,7 @@ def run(root, source, wheelhouse):
     subprocess.run(['git', 'archive', '--format=zip', f'--output={revision}', 'v0.1.0-alpha.16'], cwd=ROOT, check=True)
     with zipfile.ZipFile(revision) as archive:
         archive.extractall(alpha)
-    original = root / ('old-slot-' * 29)  # 232-character component from a long upgrade history
+    original = root / ('oldslot-' * 29)  # 232-character component from a long upgrade history
     original.mkdir()
     settings = json.dumps({'auto_scrape': False, 'online': False})
     (original / 'settings.json').write_text(settings, encoding='utf-8')
