@@ -1,6 +1,6 @@
 # 迭代路线图
 
-Beta.9 已公开预发布，包含自动归档、存量硬盘分批整理和修正撤销。下一版 Beta.10 优先完善自动归档的空间试算与命名，NAS 迁移顺延至 Beta.11。[公开预发布](https://github.com/elk-alter/velvet/releases/tag/v0.1.0-beta.9) · [交付台账](DELIVERY-STATUS.md)
+Beta.10 提供电影与写真归档、空间试算和经确认的跨卷迁移。下一版 Beta.11 聚焦 NAS 与跨端验收。[Beta.10 使用说明](RELEASE-0.1.0-beta.10.md) · [交付台账](DELIVERY-STATUS.md)
 
 ## 后续版本
 

@@ -42,4 +42,4 @@ Velvet 使用 Python、SQLite 和原生 Web 技术。AI 参与开发、测试与
 
 以 GPL-3.0 许可发布。 [许可证](LICENSE) · [第三方说明](NOTICE) · [安全反馈](SECURITY.md)
 
-自动归档的 Windows 开发候选及后续硬盘整理、NAS 迁移计划见[路线图](docs/ROADMAP.md)。
+Windows 版支持按作品归档视频、字幕和写真。 [Beta.10 使用说明](docs/RELEASE-0.1.0-beta.10.md) · [后续路线图](docs/ROADMAP.md)

@@ -6,6 +6,8 @@
 
 ## 自动归档
 
+Beta.10 发布验收使用 `python scripts/benchmark_auto_archive.py`，在临时目录创建 5 万个一字节文件，并通过 HTTP 验证试算、筛选、取消和每页路径。指定第二个 Windows 测试卷后运行 `python -m unittest tests.test_archive_migration_recovery` 可注入跨卷故障与进程退出。`check_windows_install.py` 支持用 `--baseline` 指定已发布的旧提交，并用 `--archive` 验收成品 ZIP。
+
 用 `python -m unittest tests.test_auto_archive tests.test_media_locations` 覆盖启用摘要、双根身份、补资料、容量错误、编号修正、复制断点和位置迁移。Edge 验收使用 `python scripts/check_auto_archive_browser.py`，在临时实例的 390px 与桌面视口核对启用、刷新、暂停。执行整版进程测试时，Windows 使用能直接终止实际服务进程的 Python 解释器；虚拟环境重定向器可能先退出，留下被子进程持有的临时目录锁。
 
 

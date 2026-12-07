@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 import socket
+import sqlite3
+from contextlib import closing
 import subprocess
 import sys
 import tempfile
@@ -22,10 +24,10 @@ def port():
         return probe.getsockname()[1]
 
 
-def run(root, source, wheelhouse):
+def run(root, source, wheelhouse, baseline='v0.1.0-alpha.16'):
     alpha = root / 'alpha'
     revision = root / 'alpha.zip'
-    subprocess.run(['git', 'archive', '--format=zip', f'--output={revision}', 'v0.1.0-alpha.16'], cwd=ROOT, check=True)
+    subprocess.run(['git', 'archive', '--format=zip', f'--output={revision}', baseline], cwd=ROOT, check=True)
     with zipfile.ZipFile(revision) as archive:
         archive.extractall(alpha)
     original = root / ('oldslot-' * 29)  # 232-character component from a long upgrade history
@@ -40,7 +42,16 @@ def run(root, source, wheelhouse):
                     'import app,sys; c=app.db(); c.execute("INSERT INTO videos(path,title,favorite) VALUES(?,?,1)",'
                     '(sys.argv[1],"Install fixture")); c.commit(); c.close()', str(media)],
                    cwd=alpha, env=old_env, check=True, timeout=20)
+    # A paused legacy rule must retain its layout and opt-in state on both slots.
+    with closing(sqlite3.connect(original / 'library.db')) as db:
+        legacy_rule=db.execute("SELECT 1 FROM sqlite_master WHERE name='auto_archive_rules'").fetchone()
+        if legacy_rule:
+            db.execute("""INSERT INTO auto_archive_rules(device,target,layout,proofs,enabled)
+                          VALUES('synthetic-paused',?,'actor-code','[]',0)""",(str(root / 'fixture-target'),))
+            db.commit()
     home = root / 'local programs' / 'Velvet'
+    install_env=dict(os.environ)
+    install_env.pop('PYTHONPATH',None)
     setup = [sys.executable, str(source / 'windows' / 'setup_velvet.py'), '--yes', '--home', str(home)]
     if wheelhouse:
         setup.extend(['--wheelhouse', str(wheelhouse)])
@@ -50,13 +61,16 @@ def run(root, source, wheelhouse):
     snapshots = [original]
     try:
         subprocess.run(setup + ['--data', str(original), '--previous-program', str(alpha), '--port', str(port_number)],
-                       check=True, timeout=160)
+                       check=True, timeout=160, env=install_env)
         state = json.loads((home / 'active.json').read_text('utf-8'))
         candidate = Path(state['current']['data'])
         snapshots.append(candidate)
         assert candidate != original and len(candidate.name) < 64
         assert (candidate / 'settings.json').read_text('utf-8') == settings
         assert (original / 'settings.json').read_text('utf-8') == settings
+        if legacy_rule:
+            with closing(sqlite3.connect(candidate/'library.db')) as db:
+                assert db.execute("SELECT layout,enabled,options FROM auto_archive_rules WHERE device='synthetic-paused'").fetchone()==('actor-code',0,'{}')
         with LOCAL_HTTP.open(local_instance(candidate)['url'] + '/api/library', timeout=10) as response:
             videos = json.load(response)['videos']
         assert len(videos) == 1 and videos[0]['favorite']
@@ -71,6 +85,9 @@ def run(root, source, wheelhouse):
         assert json.loads((home / 'active.json').read_text('utf-8'))['current']['data'] == str(original)
         assert local_instance(original)['url'].endswith(':' + str(port_number))
         assert (candidate / 'library.db').is_file() and media.read_bytes() == content
+        if legacy_rule:
+            with closing(sqlite3.connect(original/'library.db')) as db:
+                assert db.execute("SELECT layout,enabled FROM auto_archive_rules WHERE device='synthetic-paused'").fetchone()==('actor-code',0)
     finally:
         for data in snapshots:
             if (data / 'runtime-instance.json').is_file():
@@ -84,7 +101,7 @@ def run(root, source, wheelhouse):
     if wheelhouse:
         fresh.extend(['--wheelhouse', str(wheelhouse)])
     try:
-        subprocess.run(fresh, check=True, timeout=160)
+        subprocess.run(fresh, check=True, timeout=160, env=install_env)
         with LOCAL_HTTP.open(local_instance(empty)['url'] + '/api/health', timeout=5) as response:
             assert json.load(response)['library']['videos'] == 0
     finally:
@@ -96,6 +113,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--archive', type=Path)
     parser.add_argument('--wheelhouse', type=Path)
+    parser.add_argument('--baseline', default='v0.1.0-alpha.16')
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='velvet-install-') as directory:
         root = Path(directory).resolve()
@@ -107,5 +125,5 @@ if __name__ == '__main__':
             if not (destination / 'Install-Velvet.cmd').is_file():
                 raise ValueError('Missing installer launcher in delivery ZIP')
             source = destination / 'payload'
-        run(root, source, args.wheelhouse.resolve() if args.wheelhouse else None)
-        print('Verified Windows clean install, Alpha.16 upgrade, service lifecycle, backup/restore, and rollback with media unchanged.')
+        run(root, source, args.wheelhouse.resolve() if args.wheelhouse else None, args.baseline)
+        print(f'Verified Windows clean install, upgrade from {args.baseline}, service lifecycle, backup/restore, and rollback with media unchanged.')

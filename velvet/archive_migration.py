@@ -225,10 +225,10 @@ class ArchiveMigration:
                     if not video or not video[0]:raise ValueError('影片尚未绑定')
                     preferred=(video[0],binding[0],step['details']['file_identity'])
                 if state and state[0]=='removed':continue
+                if state and state[0]=='removing':raise ValueError('上次源清理中断，需核对实际位置')
                 source=no_links(e['source'])
                 if self.org.jobs.device_identity(source)!=e['source_device'] or fingerprint(source)!=e['fingerprint']:
                     raise ValueError('原件已变化或离线，需复核')
-                if state and state[0]=='removing':raise ValueError('上次源清理中断，需核对实际位置')
                 stat=source.stat()
                 if [stat.st_dev,stat.st_ino]!=e['source_identity']:raise ValueError('原文件被替换')
                 todo.append((i,e,source,asset,table))
