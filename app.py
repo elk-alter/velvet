@@ -10,6 +10,7 @@ from velvet.media_naming import fallback_title, generic_name
 from velvet.local_media_access import (directory_roots,directory_page,local_directory,playback_info,subtitle_files,read_subtitle,
                                 server_media_location,server_media_status)
 from velvet.runtime_config import diagnostics, interactive_catalog_thread, load_runtime
+from velvet.frontend import serve_frontend
 from velvet.lan_runtime import LanRuntime
 from velvet.lan_viewer import ViewerCatalog
 RUNTIME=load_runtime(sys.argv[1:] if __name__=='__main__' else ())
@@ -17,6 +18,10 @@ ROOT=Path(__file__).resolve().parent
 WEB=ROOT/'web'
 APP_VERSION=(ROOT/'VERSION').read_text('utf-8-sig').strip()
 UI_ASSETS={
+ '/appearance.js':('appearance.js','text/javascript'),
+ '/liquid-glass.css':('liquid-glass.css','text/css'),
+ '/glass-controls.js':('glass-controls.js','text/javascript'),
+ '/glass-controls.css':('glass-controls.css','text/css'),
  '/workflow.js':('workflow.js','text/javascript'),
  '/lan-player.js':('lan-player.js','text/javascript'),
  '/headset.html':('headset.html','text/html'),
@@ -34,6 +39,10 @@ UI_ASSETS={
  '/management.css':('management.css','text/css'),
  '/actor_portrait.js':('actor_portrait.js','text/javascript'),
  '/browse.js':('browse.js','text/javascript'),
+ '/atlas.css':('atlas.css','text/css'),
+ '/atlas.js':('atlas.js','text/javascript'),
+ '/floating-player.css':('floating-player.css','text/css'),
+ '/floating-player.js':('floating-player.js','text/javascript'),
  '/server_browse.js':('server_browse.js','text/javascript'),
  '/metadata_repair.js':('metadata_repair.js','text/javascript'),
  '/film_detail.js':('film_detail.js','text/javascript'),
@@ -42,7 +51,15 @@ UI_ASSETS={
  '/browse.css':('browse.css','text/css'),
  '/file_review.js':('file_review.js','text/javascript'),
 }
+LOGIN_ASSETS={'/login-ui'+route: UI_ASSETS[route] for route in (
+ '/appearance.js','/glass-controls.js','/glass-controls.css','/liquid-glass.css')}
 VIEWER_ASSETS={
+ '/appearance.js':('appearance.js','text/javascript'),
+ '/liquid-glass.css':('liquid-glass.css','text/css'),
+ '/glass-controls.js':('glass-controls.js','text/javascript'),
+ '/glass-controls.css':('glass-controls.css','text/css'),
+ '/floating-player.css':('floating-player.css','text/css'),
+ '/floating-player.js':('floating-player.js','text/javascript'),
  '/':('lan-viewer.html','text/html'),
  '/lan-player.js':('lan-player.js','text/javascript'),
  '/headset.html':('headset.html','text/html'),
@@ -197,7 +214,7 @@ from velvet.task_journal import TaskJournal
 JOURNAL=TaskJournal(db)
 ARTWORK.observe=lambda vid,ordinal,state:JOURNAL.observe('images',str(vid)+':'+str(ordinal),state)
 REVIEW.observe=lambda vid,state,result='':JOURNAL.observe('review',str(vid)+':',('failed' if state=='done' and result not in ('passed','') else state),{'reason':result or 'executor_state'})
-from velvet.storage_inventory import StorageInventory
+from velvet.storage_inventory import StorageInventory, apple_double
 from velvet.disk_relink import DiskRelink
 INVENTORY=StorageInventory(db,lambda path:inventory_metadata(path),LIBRARIES.exclusions,DiskRelink.remember)
 from velvet.organization_service import OrganizationService
@@ -365,6 +382,7 @@ def scan(force=False,folder_path=None,automatic=False):
       try:
        if NAS:server_media_location(p,MEDIA_ROOT)
        stat=p.stat()
+       if (stat.st_size<=1024**2 or name.startswith('._')) and apple_double(p):continue
        if LIBRARIES.owner(p,policies)!=folder:continue
        if not LIBRARIES.included(p,policy,stat.st_size) or (policy['settle_seconds'] and time.time()-stat.st_mtime<policy['settle_seconds']):continue
        if not LIBRARIES.filter_rows([{'path':str(p),'size':stat.st_size}]):continue
@@ -598,7 +616,7 @@ def available_scrape_codes(c,codes):
   ','.join('?' for _ in codes)+')',tuple(codes))]
  return {row['code'] for row in LIBRARIES.filter_rows(candidates)}
 
-def review_scrape_retry(job_ids):
+def review_scrape_retry(job_ids,explain=False):
  requested=validated_retry_ids(job_ids)
  engine=config().get('scrape_engine','external')
  with db() as c:
@@ -608,13 +626,17 @@ def review_scrape_retry(job_ids):
    FROM scrape_jobs job WHERE job.id IN ("""+','.join('?' for _ in requested)+')',requested)}
   codes=list({job['code'] for job in jobs.values() if job.get('code')})
   available=available_scrape_codes(c,codes)
- ready=[];active=manual=0
+ ready=[];active=manual=0;details={}
  for ident in requested:
   job=jobs.get(ident)
   if job and job['code'] in available and job['latest_status'] in ('queued','running','submitting','cancelling'):active+=1
-  elif job and job['code'] in available and job['status']=='failed' and job['latest_id']==ident and job['engine'] in ('builtin','external') and job['remote_id'] and job['remote_id']>0 and scrape_failure(job)['kind']=='retryable':ready.append(ident)
-  else:manual+=1
- return {'ready':ready,'active':active,'manual':manual}
+  elif job and job['code'] in available and job['status']=='failed' and job['latest_id']==ident and job['engine'] in ('builtin','external') and ((job['remote_id'] and job['remote_id']>0 and scrape_failure(job)['kind']=='retryable') or job['retry_kind']=='not_submitted'):ready.append(ident)
+  else:
+   manual+=1
+   reason=('记录已移除' if not job else '文件已离库' if job['code'] not in available else '已有更新任务' if job['latest_id']!=ident
+           else '无引擎回执，须对账' if not job['remote_id'] else scrape_failure(job)['action'])
+   if explain:details.setdefault(reason,[]).append(ident)
+ return dict(ready=ready,active=active,manual=manual,**({'reasons':details} if explain else {}))
 
 def retry_scrape_jobs(job_ids,reviewed=False):
  requested=validated_retry_ids(job_ids)
@@ -624,7 +646,7 @@ def retry_scrape_jobs(job_ids,reviewed=False):
   if reviewed and review_scrape_retry(requested)['ready']!=requested:
    raise ValueError('任务状态或可重试范围已变化，请重新预览')
   with db() as c:
-   jobs=c.execute("SELECT j.code FROM scrape_jobs j WHERE j.id IN ("+','.join('?' for _ in requested)+") AND j.status='failed' AND j.remote_id>0 AND j.engine IN ('builtin','external') AND j.id=(SELECT MAX(later.id) FROM scrape_jobs later WHERE later.code=j.code)",tuple(requested)).fetchall()
+   jobs=c.execute("SELECT j.code FROM scrape_jobs j WHERE j.id IN ("+','.join('?' for _ in requested)+") AND j.status='failed' AND (j.remote_id>0 OR j.retry_kind='not_submitted') AND j.engine IN ('builtin','external') AND j.id=(SELECT MAX(later.id) FROM scrape_jobs later WHERE later.code=j.code)",tuple(requested)).fetchall()
    codes=[job['code'] for job in jobs]
    candidates=[dict(row) for row in c.execute("SELECT id,path,size,UPPER(TRIM(code)) AS code FROM videos WHERE missing=0 AND UPPER(TRIM(code)) IN ("+','.join('?' for _ in codes)+")",codes)] if codes else []
   available={row['code'] for row in LIBRARIES.filter_rows(candidates)}
@@ -636,7 +658,9 @@ def retry_scrape_jobs(job_ids,reviewed=False):
 def submit_scrape_codes(codes,use_cache=False):
  submitted=[];skipped=0;failures=[]
  for code in codes:
-  with db() as c:active=c.execute("SELECT id FROM scrape_jobs WHERE code=? AND status IN ('queued','running','submitting','cancelling')",(code,)).fetchone()
+  with db() as c:
+   active=c.execute("""SELECT id FROM scrape_jobs WHERE code=? AND (status IN ('queued','running','submitting','cancelling') OR
+          (status='failed' AND remote_id IS NULL AND retry_kind='needs_review' AND id=(SELECT MAX(id) FROM scrape_jobs WHERE code=?)))""",(code,code)).fetchone()
   if active:skipped+=1;continue
   with db() as c:job_id=c.execute('INSERT INTO scrape_jobs(code,status,created,updated,engine) VALUES(?,?,?,?,?)',(code,'submitting',time.time(),time.time(),config().get('scrape_engine','external'))).lastrowid
   try:
@@ -645,9 +669,15 @@ def submit_scrape_codes(codes,use_cache=False):
    with db() as c:c.execute('UPDATE scrape_jobs SET remote_id=?,status=?,updated=? WHERE id=?',(remote['id'],remote['status'],time.time(),job_id))
    submitted.append(remote['id'])
   except Exception as e:
-   with db() as c:c.execute('UPDATE scrape_jobs SET error=? WHERE id=?',('提交结果待核对：'+str(e)[:150],job_id))
-   failures.append({'code':code,'error':str(e)[:200]})
+   refused=isinstance(getattr(e,'reason',e),ConnectionRefusedError)
+   with db() as c:
+    if refused:c.execute("UPDATE scrape_jobs SET status='failed',retry_kind='not_submitted',error='执行引擎拒绝连接，未提交' WHERE id=?",(job_id,))
+    else:c.execute('UPDATE scrape_jobs SET error=? WHERE id=?',('提交结果待核对：'+str(e)[:150],job_id))
+   failures.append({'code':code,'error':str(e)[:200],'delivery':'not_submitted' if refused else 'uncertain'})
  return {'submitted':len(submitted),'skipped':skipped,'failures':failures}
+
+from velvet.scrape_retry_batches import RetryBatches
+RETRY_BATCHES=RetryBatches(db,review_scrape_retry,lambda *a,**k:retry_scrape_jobs(*a,**k),lambda:RESTORING.is_set() or SHUTTING_DOWN.is_set())
 
 def poll_scrapes(reconcile=False):
  if RESTORING.is_set() or SHUTTING_DOWN.is_set() or not POLL_LOCK.acquire(False):return
@@ -674,9 +704,13 @@ def _poll_scrapes():
   if remote_id is None:
    entries=amane_request('tasks?limit=200').get('items',[])
    def recent(task):
-    try:return datetime.datetime.fromisoformat(task.get('created_at','').replace('Z','+00:00')).timestamp()>=job['created']-5
+    try:return -5<=datetime.datetime.fromisoformat(task.get('created_at','').replace('Z','+00:00')).timestamp()-job['created']<=120
     except ValueError:return False
-   found=next((t for t in entries if str(t.get('title','')).upper()==job['code'].upper() and recent(t)),None)
+   matches=[t for t in entries if str(t.get('title','')).upper()==job['code'].upper() and recent(t)]
+   found=matches[0] if len(matches)==1 else None
+   if found:
+    with db() as c:
+     if c.execute("SELECT 1 FROM scrape_jobs WHERE engine=? AND remote_id=? AND id!=?",(job['engine'],found['id'],job['id'])).fetchone():found=None
    if not found:
     with db() as c:c.execute("UPDATE scrape_jobs SET status='failed',retry_kind='needs_review',error=? WHERE id=?",('提交结果未确认，请核对任务记录后重试',job['id']))
     continue
@@ -692,10 +726,11 @@ def _poll_scrapes():
    if out.get('outcome') in ('failed','waiting'):
     reason=str(out.get('reason','unknown'))
     hint={'login_required':'请在站点凭据中登录或配置凭据','site_cooldown':'来源暂时退避，请稍后重试','session_busy':'站点登录窗口正在启动，请稍后重试','mirror_required':'需要配置本地 R18 镜像','mirror_unavailable':'请核对镜像连接与表结构'}.get(reason)
+    if reason in ('site_cooldown','rate_limited') and type(out.get('retry_after')) in (float,int):reason+=' wait_until='+str(int(time.time()+max(0,out['retry_after'])))
     if hint:reason+='（'+hint+'）'
     details.append(str(out.get('site',''))+': '+reason)
    elif out.get('outcome')=='success':details.append(str(out.get('site',''))+': '+('缓存命中' if out.get('cached') else '获取成功'))
-   elif out.get('outcome')=='not_found':details.append(str(out.get('site',''))+': 未匹配')
+   elif out.get('outcome')=='not_found':details.append(str(out.get('site',''))+': '+('identity_mismatch' if out.get('reason')=='identity_mismatch' else '未匹配'))
   reasons=[x.get('reason') for x in result.get('outcomes',[]) if x.get('outcome') in ('failed','waiting')]
   outcomes=result.get('outcomes',[])
   retry=''
@@ -847,6 +882,9 @@ def actor_library():
      person['portrait_source']=cached.get('origin','')
     break
   person['portrait_error']=profile.get('error','')
+  evidence=json.loads(profile.get('profile') or '{}')
+  person['portrait_state']='available' if person['portrait'] else evidence.get('portrait_state') or ('network' if '重试' in person['portrait_error'] else 'unmatched' if profile.get('updated') else 'untried')
+  person['portrait_attempt_sources']=evidence.get('portrait_attempt_sources',[])
   result.append(person)
  return sorted(result,key=lambda p:(-p['favorite'],-p['rating'],-p['movie_count'],p['name']))
 
@@ -856,7 +894,7 @@ def duplicate_groups():
   links={r['video_id']:dict(r) for r in c.execute('SELECT * FROM media_links')}
   rows=[dict(r) for r in c.execute('SELECT * FROM videos WHERE missing=0')];choices={r[0]:r[1] for r in c.execute('SELECT * FROM duplicate_choices')}
  hashes={};codes={}
- for row in rows:
+ for row in LIBRARIES.filter_rows(rows):
   if row['file_hash']:
    try:
     st=Path(row['path']).stat()
@@ -974,21 +1012,33 @@ def launch(path):
 
 RESTRICTED_SOURCE_REASONS=('login_required','cloudflare_challenge','cloudflare_blocked','access_denied','captcha','age_verification','geo_restricted','ip_banned')
 
+FAILURE_ACTIONS={
+ 'restricted':'打开对应站点凭据，登录或完成人工验证',
+ 'identity_mismatch':'检查候选编号、来源与当前作品资料',
+ 'rate_limited':'来源限流，请等待后核对来源状态',
+ 'not_found':'核对片名、编号与来源后重新匹配',
+ 'not_submitted':'执行引擎明确拒绝连接，检测网络后可重新提交',
+ 'retryable':'检查网络、代理及来源状态后重试',
+ 'needs_review':'先核对执行引擎收单记录'}
 def scrape_failure(job):
  details=job.get('details') or ''
- if any(': '+reason in details for reason in RESTRICTED_SOURCE_REASONS):
-  return {'kind':'restricted','action':'检查来源凭据或完成站点验证后重试'}
- if job.get('retry_kind')=='retryable':
-  return {'kind':'retryable','action':'检查网络、代理及来源状态后重试'}
- if job.get('retry_kind')=='not_found':
-  return {'kind':'not_found','action':'核对编号与识别依据，或调整来源'}
- if ': identity_mismatch' in details:
-  return {'kind':'identity_mismatch','action':'返回资料与编号不一致，请核对编号及来源'}
- return {'kind':'needs_review','action':'核对原任务与执行引擎后重试'}
+ kind=job.get('retry_kind') or 'needs_review'
+ for reasons,label in [(RESTRICTED_SOURCE_REASONS,'restricted'),(('identity_mismatch',),'identity_mismatch'),(('rate_limited','site_cooldown'),'rate_limited')]:
+  if any(': '+key in details for key in reasons):
+   kind=label;break
+ action=FAILURE_ACTIONS.get(kind,FAILURE_ACTIONS['needs_review'])
+ if kind=='rate_limited':
+  times=re.findall(r'wait_until=(\d+)',details)
+  action+=(' · 剩余 '+str(max(0,int(max(map(int,times))-time.time())))+' 秒') if times else ' · 来源未提供等待时长'
+ if kind=='retryable' and not job.get('remote_id'):action='检查网络并核对执行引擎是否已收单'
+ sites=[]
+ if kind=='restricted':
+  sites=[part.split(': ',1)[0].strip() for part in details.split(';') if any(': '+r in part for r in RESTRICTED_SOURCE_REASONS)]
+ return {'kind':kind,'action':action,'sites':list(dict.fromkeys(sites))}
 
 def scrape_job_filter(status,reason):
  if status not in ('all','queued','running','done','failed','images'):raise ValueError('任务状态筛选无效')
- if not isinstance(reason,str) or (reason and (status!='failed' or reason not in ('retryable','not_found','needs_review','restricted'))):
+ if not isinstance(reason,str) or (reason and (status!='failed' or reason not in FAILURE_ACTIONS)):
   raise ValueError('失败原因筛选无效')
  latest='NOT EXISTS(SELECT 1 FROM scrape_jobs newer WHERE newer.code=j.code AND newer.id>j.id)'
  conditions=[];parameters=[]
@@ -1000,11 +1050,11 @@ def scrape_job_filter(status,reason):
   conditions.append('j.status=?');parameters.append(status)
  if reason:
   restriction=' OR '.join("instr(COALESCE(j.details,''),?)>0" for _ in RESTRICTED_SOURCE_REASONS)
-  conditions.append("(CASE WHEN ("+restriction+") THEN 'restricted' ELSE COALESCE(NULLIF(j.retry_kind,''),'needs_review') END)=?")
+  conditions.append("(CASE WHEN ("+restriction+") THEN 'restricted' WHEN instr(j.details,': identity_mismatch')>0 THEN 'identity_mismatch' WHEN instr(j.details,': site_cooldown')>0 OR instr(j.details,': rate_limited')>0 THEN 'rate_limited' ELSE COALESCE(NULLIF(j.retry_kind,''),'needs_review') END)=?")
   parameters.extend(': '+item for item in RESTRICTED_SOURCE_REASONS);parameters.append(reason)
  return (' WHERE '+' AND '.join(conditions) if conditions else ''),parameters,latest
 
-def review_filtered_scrape_retry(reason):
+def review_filtered_scrape_retry(reason,explain=False):
  where,parameters,_=scrape_job_filter('failed',reason)
  with DB_MUTEX:
   with db() as c:
@@ -1012,7 +1062,9 @@ def review_filtered_scrape_retry(reason):
   if len(ids)>5000:raise ValueError('失败任务超过 5000 条，请缩小失败原因筛选后重新预览')
   scope={'ready':[],'active':0,'manual':0}
   for offset in range(0,len(ids),50):
-   group=review_scrape_retry(ids[offset:offset+50])
+   group=review_scrape_retry(ids[offset:offset+50],explain)
+   if explain:
+    for label,items in group['reasons'].items():scope.setdefault('reasons',{}).setdefault(label,[]).extend(items)
    scope['ready'].extend(group['ready'])
    for key in ('active','manual'):scope[key]+=group[key]
  return scope
@@ -1031,25 +1083,27 @@ def scrape_job_page(query):
    eligible_ids=set();eligible_codes=set()
    for job in jobs:
     job['failure']=scrape_failure(job) if job['status']=='failed' else None
-    if (job['failure'] and job['failure']['kind']=='retryable' and job['remote_id']
-        and job['remote_id']>0 and job['engine'] in ('builtin','external') and job['latest']):
+    if (job['failure'] and (job['failure']['kind']=='not_submitted' or (job['failure']['kind']=='retryable' and (job['remote_id'] or 0)>0)) and job['engine'] in ('builtin','external') and job['latest']):
      eligible_ids.add(job['id']);eligible_codes.add(job['code'])
    available=available_scrape_codes(c,eligible_codes)
    for job in jobs:
     is_latest=job.pop('latest')
     job['can_retry']=job['id'] in eligible_ids and job['code'] in available
-    job['completeness']='';job['image_failures']=0
+    job['completeness']='';job['image_failures']=0;job['artwork_status']='';job['text_synced']=False
     if job['status']!='done' or not is_latest:continue
     code=job['code'].upper()
     row=c.execute('SELECT amane_id,actors,studio,source_tags FROM videos WHERE missing=0 AND UPPER(TRIM(code))=? ORDER BY id LIMIT 1',(code,)).fetchone()
     if not row:continue
     job['completeness']='awaiting_sync' if not row['amane_id'] else 'partial' if not row['actors'] or not row['studio'] or not row['source_tags'] else ''
-    failures=[dict(item) for item in c.execute(
-     "SELECT v.id,v.path,v.size,COUNT(*) AS count FROM artwork_jobs a JOIN videos v ON v.id=a.video_id "
-     "WHERE a.active=1 AND a.status='failed' AND v.missing=0 AND UPPER(TRIM(v.code))=? GROUP BY v.id ORDER BY v.id",(code,))]
-    job['artwork_failures']=[{'id':item['id'],'count':item['count']} for item in (LIBRARIES.filter_rows(failures) if failures else [])]
+    job['text_synced']=bool(row['amane_id'])
+    artwork=[dict(item) for item in c.execute(
+     "SELECT v.id,v.path,v.size,COUNT(*) AS total,SUM(a.status='failed') AS count,SUM(a.status='done') AS done "
+     "FROM artwork_jobs a JOIN videos v ON v.id=a.video_id WHERE a.active=1 AND v.missing=0 AND UPPER(TRIM(v.code))=? GROUP BY v.id ORDER BY v.id",(code,))]
+    visible=LIBRARIES.filter_rows(artwork) if artwork else []
+    job['artwork_failures']=[{'id':item['id'],'count':item['count']} for item in visible if item['count']]
+    job['artwork_status']='图片暂无记录' if not visible else '图片已完成' if all(i['done']==i['total'] for i in visible) else '图片待处理'
     job['image_failures']=sum(item['count'] for item in job['artwork_failures'])
- return {'jobs':jobs,'total':total,'offset':offset,'limit':limit,'status':AMANE_STATUS,'auto':AUTO_STATUS,
+ return {'batches':RETRY_BATCHES.history(),'jobs':jobs,'total':total,'offset':offset,'limit':limit,'status':AMANE_STATUS,'auto':AUTO_STATUS,
          'work':WORK_STATUS,'duplicates':DUP_STATUS,'file_review':{'running':REVIEW.lock.locked()}}
 
 def browser_context():
@@ -1235,11 +1289,20 @@ class Handler(BaseHTTPRequestHandler):
  def do_GET(self):
   parsed=urlparse(self.path);path=parsed.path
   if path.startswith('/stream/'):return self.lan_player_stream(parsed)
+  if not NAS:
+   sessions=self.lan_sessions()
+   host=self.headers.get('Host')
+   if not (host==self.server.host if sessions is not None else RUNTIME.accepts_host(host)):
+    return self.send({},status=403)
+   if serve_frontend(self,path,WEB/'candidate'):return
+  if self.lan_sessions() is not None and path in LOGIN_ASSETS:
+   if self.headers.get('Host')!=self.server.host:return self.send({},status=403)
+   filename,kind=LOGIN_ASSETS[path]
+   return self.send((WEB/filename).read_bytes(),kind)
   if self.lan_sessions() is not None and path=='/lan-login':
    if self.headers.get('Host')!=self.server.host:return self.send({},status=403)
    return self.lan_login()
   if not self.authorize():return
-  if not NAS and self.lan_sessions() is None and not RUNTIME.accepts_host(self.headers.get('Host')):return self.send({},status=403)
   try:
    viewer=self.lan_role=='viewer'
    if viewer and not self.viewer_get(path):return
@@ -1260,7 +1323,10 @@ class Handler(BaseHTTPRequestHandler):
     if not image.is_file():return self.send({},status=404)
     return self.send(image.read_bytes(),'image/jpeg')
    if path=='/api/file-review':
-    with db() as c:return self.send(REVIEW.snapshot(LIBRARIES.filter_rows([dict(r) for r in c.execute('SELECT * FROM videos')]),CORE.hierarchy()))
+    query={key:values[0] for key,values in parse_qs(urlparse(self.path).query).items()}
+    with db() as c:rows=LIBRARIES.filter_rows([dict(r) for r in c.execute('SELECT id,title,code,path,size,mtime,duration,width,height,codec,missing FROM videos')])
+    movies=CORE.hierarchy()
+    return self.send(REVIEW.page(rows,movies,query) if 'view' in query else REVIEW.snapshot(rows,movies))
    if path=='/api/network':return self.send(NETWORK.status())
    if path=='/api/scrape-sites':
     cfg=config();options=cfg.get('scrape_site_config',{});defaults=transport_defaults(cfg)
@@ -1268,11 +1334,12 @@ class Handler(BaseHTTPRequestHandler):
    if path.startswith('/api/video-artwork/'):
     row=self.video(path.rsplit('/',1)[-1]);return self.send(ARTWORK.manifest(row['id']))
    if path=='/api/source-catalog':return self.send(SOURCES.snapshot(refresh=parse_qs(urlparse(self.path).query).get('refresh')==['1']))
-   if path=='/api/libraries':return self.send({'items':LIBRARIES.list()})
+   if path=='/api/libraries':return self.send({'items':LIBRARIES.list(),'rules':DIRECTORY_POLICY.rules(),'excluded':LIBRARIES.exclusions()})
    if path=='/api/library-files':
     query=parse_qs(urlparse(self.path).query)
     return self.send(LIBRARIES.files(query.get('path',[''])[0],query.get('status',['all'])[0],query.get('search',[''])[0],int(query.get('offset',['0'])[0]),int(query.get('limit',['30'])[0])))
    if path=='/api/hierarchy':return self.send({'movies':CORE.hierarchy()})
+   if path=='/api/settings':return self.send({'interval':config()['interval']})
    if path=='/api/backups':return self.send(BACKUP_MAINTENANCE.snapshot())
    if path.startswith('/api/identification/'):
     row=self.video(path.rsplit('/',1)[-1])
@@ -1322,12 +1389,16 @@ class Handler(BaseHTTPRequestHandler):
    if path=='/api/playback-history':
     BROWSE.refresh()
     with db() as c:
-     rows=c.execute("""SELECT v.id,p.title,p.resolution_label,v.position,v.last_played_at,v.watched,l.part_no
+     rows=c.execute("""SELECT v.id,p.title,p.resolution_label,v.duration,v.position,v.last_played_at,v.watched,l.part_no
        FROM videos v JOIN browse_projection p ON p.video_id=v.id AND p.visible=1
        LEFT JOIN media_links l ON l.video_id=v.id
        WHERE COALESCE(v.missing,0)=0 AND v.history_hidden=0 AND (v.last_played_at>0 OR v.position>0)
        ORDER BY v.last_played_at DESC,v.id DESC LIMIT 50""").fetchall()
     return self.send({'items':[dict(row) for row in rows]})
+   if path=='/api/library/suggestions':
+    term=parse_qs(parsed.query).get('q',[''])[0]
+    try:return self.send(BROWSE.suggestions(term))
+    except LibraryQueryChanged as error:return self.send({'error':str(error)},status=409)
    if path=='/api/library/query-progress':return self.send(BROWSE.progress())
    if path=='/api/library/query-revision':return self.send(BROWSE.revision(parse_qs(urlparse(self.path).query).get('quality',[''])[0]))
    if path=='/api/library/facets':
@@ -1343,14 +1414,19 @@ class Handler(BaseHTTPRequestHandler):
     movie=MOVIE_DETAILS.for_edit(ident,query['max_files'][0]) if 'max_files' in query else BROWSE.movie(ident);videos=[part for version in movie['_versions'] for part in version['_parts']]
     return self.send({'movie':movie,'review':REVIEW.snapshot(videos,[movie])})
    if path=='/api/library-revision':return self.send({'instance':hashlib.sha256(TOKEN.encode()).hexdigest(),'revision':DB_REVISION,'scan':dict(STATUS),'review_running':REVIEW.lock.locked()})
-   if path=='/api/organization/auto-archive':return self.send(dict(AUTO_ARCHIVE.status(),available=not NAS))
+   if path=='/api/organization/auto-archive':return self.send(dict(AUTO_ARCHIVE.status(),available=not NAS,sources=AUTO_ARCHIVE.source_choices() if not NAS else []))
    if path.startswith('/api/organization/'):
     query=parse_qs(urlparse(self.path).query);value=lambda key,default='':query.get(key,[default])[0]
-    if path=='/api/organization/preview':return self.send(ORGANIZATION.preview(value('id'),value('offset',0),value('limit',50)))
+    if path=='/api/organization/preview':return self.send(ORGANIZATION.preview(value('id'),value('offset',0),value('limit',50),value('status','')))
     if path=='/api/organization/draft':return self.send(ORGANIZATION.draft(value('id'),value('offset',0),value('limit',50),value('retained_offset',0)))
-    if path=='/api/organization/jobs':return self.send(ORGANIZATION.listing(value('offset',0),value('limit',25),value('scope','all')))
+    if path=='/api/organization/jobs':return self.send(ORGANIZATION.listing(value('offset',0),value('limit',25),value('scope','all'),value('operation'),value('source')))
     if path=='/api/organization/recovery-options':return self.send(ORGANIZATION.recovery_options(value('id')))
-    if path=='/api/organization/job':return self.send(ORGANIZATION.detail(value('id'),value('offset',0),value('limit',50)))
+    if path=='/api/organization/job':
+     item=ORGANIZATION.detail(value('id'),value('offset',0),value('limit',50))
+     with db() as c:
+      migration=c.execute('SELECT operation,state FROM archive_migrations WHERE job=?',(value('id'),)).fetchone()
+     if migration:item['archive_migration']=dict(migration)
+     return self.send(item)
     if path=='/api/organization/locations':
      video_id=int(value('id'));ORGANIZATION.locations.migrate([video_id])
      return self.send({'items':ORGANIZATION.locations.locations(video_id)})
@@ -1372,6 +1448,7 @@ class Handler(BaseHTTPRequestHandler):
     query=parse_qs(urlparse(self.path).query)
     chosen=query.get('path',[''])[0]
     result=directory_page(chosen,[MEDIA_ROOT] if NAS else directory_roots(False),query.get('offset',['0'])[0])
+    result['native']=not NAS and sys.platform=='win32' and self.lan_sessions() is None
     if NAS and not chosen:result['server_media']=server_media_status(MEDIA_ROOT)
     return self.send(result)
    if path=='/api/storage/device':return self.send({'device':INVENTORY.devices(parse_qs(urlparse(self.path).query).get('id',[''])[0])[0]})
@@ -1586,11 +1663,14 @@ class Handler(BaseHTTPRequestHandler):
     with LEASES.hold('archive-rule'):
      args=(a.get('device'),a.get('target'),a.get('layout'))
      if action=='migration-retry' and a.get('confirmed') is True:return self.send(AUTO_ARCHIVE.migrations.retry(a.get('id')))
+     if action=='migration-recheck':return self.send(AUTO_ARCHIVE.migrations.recheck(a.get('id')))
+     if action=='migration-revise':return self.send(AUTO_ARCHIVE.migrations.revise(a.get('id'),a.get('digest')))
+     if action=='migration-dismiss' and a.get('confirmed') is True:return self.send(AUTO_ARCHIVE.migrations.dismiss(a.get('id')))
      if action=='migration-page':return self.send(AUTO_ARCHIVE.migrations.page(a.get('id'),a.get('offset',0)))
      if action=='migration-preview':return self.send(AUTO_ARCHIVE.migrations.preview(*args,a.get('options'),a.get('digest')))
      if action=='migration-approve' and a.get('confirmed') is True:return self.send(AUTO_ARCHIVE.migrations.approve(a.get('id'),a.get('digest')))
      if action=='inspect':return self.send(AUTO_ARCHIVE.previews.start(*args,a.get('options')))
-     if action in ('page','cancel'):return self.send(AUTO_ARCHIVE.previews.page(a.get('id'),a.get('state','all'),a.get('offset',0),action=='cancel'))
+     if action in ('page','cancel'):return self.send(AUTO_ARCHIVE.previews.page(a.get('id'),a.get('state','all'),a.get('offset',0),action=='cancel',a.get('group'),a.get('category')))
      if action=='preview':return self.send(AUTO_ARCHIVE.preview(*args,a.get('options')))
      if action=='enable' and a.get('confirmed') is True:return self.send(AUTO_ARCHIVE.enable(*args,a.get('digest'),a.get('options')))
      if action=='pause':return self.send(AUTO_ARCHIVE.pause(a.get('device')))
@@ -1639,6 +1719,9 @@ class Handler(BaseHTTPRequestHandler):
    elif path=='/api/organization/prefer':
     with LEASES.hold('location-choice'):ORGANIZATION.locations.prefer(a.get('id'),a.get('location'))
     return self.send({'ok':True})
+   elif path=='/api/library/selection-favorite':
+    if a.get('confirmed') is not True:raise ValueError('请先核对所选作品')
+    return self.send(BROWSE.favorite_selection(a.get('snapshot'),a.get('keys'),a.get('value')))
    elif path=='/api/library/selection':return self.send(BROWSE.selection(a.get('snapshot',''),a.get('keys'),a.get('offset',0),a.get('limit',100)))
    elif path=='/api/storage/register-preview':
     directory=local_directory(a.get('path',''),[MEDIA_ROOT] if NAS else directory_roots(False))
@@ -1671,12 +1754,14 @@ class Handler(BaseHTTPRequestHandler):
     except BaseException:LOCK.release();raise
     return self.send({'ok':True,'task_id':task_key})
    elif path=='/api/storage/scan-batch':
+    hashing=a.get('hashing',True)
+    if type(hashing) is not bool:raise ValueError('哈希开关无效')
     if not LOCK.acquire(False):raise ValueError('已有盘点或扫描正在进行')
     batch=None
     try:
      batch=INVENTORY.new_scan_batch(a.get('ids'))
      SCAN_CANCEL.clear()
-     threading.Thread(target=run_inventory_batch,args=(batch,),daemon=True).start()
+     threading.Thread(target=run_inventory_batch,args=(batch,hashing),daemon=True).start()
     except BaseException:
      try:
       if batch:
@@ -1786,9 +1871,10 @@ class Handler(BaseHTTPRequestHandler):
     if 'pixels' not in a:raise ValueError('缺少裁剪图像')
     return self.send({'revision':PORTRAITS.save(name,a['pixels'],a.get('expected'))})
    elif path=='/api/actors-sync':
-    names=a.get('names');known={p['name'] for p in actor_library()}
+    names=a.get('names');known={p['name']:p for p in actor_library()}
     if not isinstance(names,list) or any(not isinstance(n,str) or n not in known for n in names):raise ValueError('只能同步当前演员库中的演员')
-    return self.send({'ok':True,'started':PEOPLE.start(names,bool(a.get('force')))})
+    if a.get('retry_network') is True:names=[n for n in names if known[n]['portrait_state']=='network' and not known[n]['portrait']]
+    return self.send({'ok':True,'started':bool(names) and PEOPLE.start(names,bool(a.get('force')))})
    elif path=='/api/category-favorite':
     CATEGORIES.favorite(a.get('kind'),a.get('name'),a.get('favorite'));return self.send({'ok':True})
    elif path=='/api/network/check':return self.send({'ok':True,'started':NETWORK.start(a.get('source_ids'))})
@@ -1813,11 +1899,15 @@ class Handler(BaseHTTPRequestHandler):
    elif path=='/api/pick-folder':
     return self.send({'path':choose_folder()})
    elif path=='/api/folder':
-    p=Path(a['path']).expanduser().resolve()
+    raw=a.get('path')
+    if not isinstance(raw,str) or not raw.strip():raise ValueError('请输入目录完整路径')
+    p=Path(raw).expanduser().resolve()
     if not p.is_dir():raise ValueError('目录不存在')
     if any(p==Path(policy['path']) for policy in LIBRARIES.policies()):
      return self.send({'error':'该目录已经导入。如有新增文件，请使用「扫描」。'},status=409)
     if LOCK.locked():return self.send({'error':'有扫描正在进行，请稍后重试导入。'},status=409)
+    with os.scandir(p) as contents:next(contents,None)
+    if a.get('preview') is True:return self.send({'path':str(p),'operation':'scan'})
     LIBRARIES.save({'path':str(p)})
     threading.Thread(target=scan,daemon=True).start()
    elif path=='/api/remove-folder':
@@ -1873,7 +1963,7 @@ class Handler(BaseHTTPRequestHandler):
     if PEOPLE.state['running']:raise ValueError('请等待演员资料与头像同步完成后再恢复备份')
     if any(engine.worker_lock.locked() for engine in BUILTIN_ENGINES.values()):raise ValueError('请等待内置刮削任务停止后再恢复备份')
     if not preview and a.get('confirm')!=a.get('name'):raise ValueError('请明确确认恢复的备份名称')
-    locks=[LOCK,AMANE_LOCK,DUP_LOCK,SUBMIT_LOCK,POLL_LOCK,ARTWORK.lock,REVIEW.lock,DISCOVERY.lock];acquired=[]
+    locks=[LOCK,AMANE_LOCK,DUP_LOCK,RETRY_BATCHES.worker,SUBMIT_LOCK,POLL_LOCK,ARTWORK.lock,REVIEW.lock,DISCOVERY.lock];acquired=[]
     organization_was_running=bool(ORGANIZATION.thread and ORGANIZATION.thread.is_alive())
     with POST_LEASE:
      if ACTIVE_POSTS>1:raise ValueError('其它修改请求运行中，请稍后恢复')
@@ -1894,7 +1984,9 @@ class Handler(BaseHTTPRequestHandler):
        result.update(problems=report['problems'][:50],problem_count=len(report['problems']),verified_count=len(report['files']),retained_count=len(report['retained_files']),retained_files=[{'path':item['path']} for item in report['retained_files'][:50]])
       else:
        rollback=CORE.restore(a['name'],a.get('reconciliation'));ensure_manual_card_flags();ensure_scrape_job_indexes();REVIEW.ensure(recover=True);ARTWORK.ensure(recover=True);DIRECTORY_POLICY.ensure();JOURNAL.ensure();JOURNAL.recover();INVENTORY.ensure();LEASES.ensure();LEASES.recover();ORGANIZATION.__init__(db,INVENTORY);AUTO_ARCHIVE.ensure(restored=True);INVENTORY_QUERY.__init__(INVENTORY);BROWSE.__init__(db,CORE,LIBRARIES,DIRECTORY_POLICY,library_config,project=projection_presentation,write_guard=DB_MUTEX);MOVIE_DETAILS.__init__(BROWSE,REVIEW);DISCOVERY.ensure();ORGANIZATION.locations.migrate();ORGANIZATION.jobs.recover()
+       RETRY_BATCHES.ensure()
        with db() as c:
+        c.execute("UPDATE scrape_retry_batches SET state='review',uncertain=uncertain+inflight,cursor=cursor+inflight,inflight=0,stop=1 WHERE state IN ('queued','sending')")
         if 'engine' not in {r[1] for r in c.execute('PRAGMA table_info(scrape_jobs)')}:c.execute("ALTER TABLE scrape_jobs ADD COLUMN engine TEXT DEFAULT ''")
     finally:
      for lock in reversed(acquired):lock.release()
@@ -1957,12 +2049,22 @@ class Handler(BaseHTTPRequestHandler):
         if link:c.execute('DELETE FROM movie_preferences WHERE movie_key=?',(link[0],))
    elif path=='/api/amane-submit':
     return self.send(submit_scrapes(a.get('ids')))
+   elif path=='/api/scrape-retry-batch' and a.get('confirmed') is True:
+    return self.send(RETRY_BATCHES.create(a.get('job_ids')))
+   elif path=='/api/scrape-retry-stop':
+    return self.send(RETRY_BATCHES.stop(a.get('id')))
    elif path=='/api/amane-retry-filter-preview':
-    return self.send(review_filtered_scrape_retry(a.get('reason','')))
+    return self.send(review_filtered_scrape_retry(a.get('reason',''),a.get('explain') is True))
    elif path=='/api/amane-retry-preview':
-    return self.send(review_scrape_retry(a.get('job_ids')))
+    return self.send(review_scrape_retry(a.get('job_ids'),a.get('explain') is True))
    elif path=='/api/amane-retry':
     return self.send(retry_scrape_jobs(a.get('job_ids'),a.get('reviewed') is True))
+   elif path=='/api/scrape-reconcile':
+    with db() as c:
+     cursor=c.execute("""UPDATE scrape_jobs SET status='submitting' WHERE id=? AND status='failed' AND remote_id IS NULL AND retry_kind!='not_submitted'
+        AND engine=? AND id=(SELECT MAX(s.id) FROM scrape_jobs s WHERE s.code=scrape_jobs.code)""",(int(a['id']),config().get('scrape_engine','external')))
+     if not cursor.rowcount:raise ValueError('当前任务不能对账，请刷新')
+    poll_scrapes();return self.send({'ok':True})
    elif path=='/api/amane-poll':
     poll_scrapes();return self.send({'ok':True})
    elif path=='/api/unlock':
@@ -2123,7 +2225,7 @@ def run_inventory_leased(task_key,device_id,hashing):
   JOURNAL.observe('inventory',task_key,result['state'],{'processed':result['processed'],'failed':result['failed'],'bytes_processed':result['bytes_processed']})
  except Exception as error:JOURNAL.observe('inventory',task_key,'failed',{'reason':type(error).__name__})
 
-def run_inventory_batch(batch):
+def run_inventory_batch(batch,hashing=True):
  items=batch['items'];total=len(items)
  def save():
   INVENTORY.record_scan_batch(batch)
@@ -2143,7 +2245,7 @@ def run_inventory_batch(batch):
     try:
      if NAS:server_media_location(device['root'],MEDIA_ROOT)
      item['state']='running';save()
-     result=INVENTORY.scan(item['device'],SCAN_CANCEL.is_set,lambda **counts:progress(item,**counts),hashing=True)
+     result=INVENTORY.scan(item['device'],SCAN_CANCEL.is_set,lambda **counts:progress(item,**counts),hashing=hashing)
      item.update(result)
     except (OSError,ValueError) as error:
      item.update(state='failed',reason=type(error).__name__)
@@ -2176,7 +2278,7 @@ def stopping_blockers(own_posts=0):
  if ORGANIZATION.thread and ORGANIZATION.thread.is_alive():blockers.append('organization')
  if RESTORING.is_set():blockers.append('restore')
  for kind,lock in (('artwork',ARTWORK.lock),('scan',LOCK),('scrape',AMANE_LOCK),
-                   ('duplicates',DUP_LOCK),('submit',SUBMIT_LOCK),('quality',REVIEW.lock),('discovery',DISCOVERY.lock)):
+                   ('submit',RETRY_BATCHES.worker),('duplicates',DUP_LOCK),('submit',SUBMIT_LOCK),('quality',REVIEW.lock),('discovery',DISCOVERY.lock)):
   if lock.locked():blockers.append(kind)
  if PEOPLE.state.get('running'):blockers.append('people')
  if any(engine.worker_lock.locked() for engine in BUILTIN_ENGINES.values()):blockers.append('metadata')
@@ -2216,6 +2318,7 @@ if __name__=='__main__':
  ORGANIZATION.locations.migrate();ORGANIZATION.jobs.recover()
  JOURNAL.recover()
  JOURNAL.reconcile_sources(uncertain_remote=True)
+ RETRY_BATCHES.recover()
  REVIEW.resume()
  if not NAS:ORGANIZATION.start()
  if not NAS:threading.Thread(target=auto_archive_watcher,daemon=True).start()

@@ -59,6 +59,19 @@ class LibraryManagementTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_create_does_not_replace_policy_and_matching_includes_local_metadata(self):
+        libraries = self.app.LIBRARIES
+        root = libraries.save({'path':str(self.media),'name':'Original','automation':'off','create':True})
+        with self.assertRaises(ValueError):
+            libraries.save({'path':root,'name':'Replacement','create':True})
+        with self.app.db() as db:
+            for source in ('amane','online','nfo','filename'):
+                db.execute('INSERT INTO videos(path,source) VALUES(?,?)',(str(self.media/(source+'.mp4')),source))
+        item=libraries.list()[0]
+        self.assertEqual((item['name'],item['matched_count']),('Original',3))
+        self.assertEqual(libraries.files(root,'matched')['total'],3)
+        self.assertEqual(libraries.files(root,'pending')['total'],1)
+
     def test_library_rules_offline_and_scoped_scan(self):
         libraries = self.app.LIBRARIES
         a=self.media/'ABC-1.mp4';a.write_bytes(b'keep-video')

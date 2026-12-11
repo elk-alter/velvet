@@ -12,21 +12,41 @@ window.MovieDetailView=(()=>{
  function cancelPending(){cancelComparison();++epoch;controller?.abort();controller=null;busy(false)}
  function count(page,label){return `${page.offset+1}–${Math.min(page.offset+page.limit,page.total)} / ${page.total} ${label}`}
  function pager(kind,page,label){return `<div class="movieDetailPager"><span tabindex="-1">${count(page,label)}</span><button data-boundary="${page.offset===0}" ${page.offset===0?'disabled':''} onclick="MovieDetailView.page('${kind}',${Math.max(0,page.offset-page.limit)})" aria-label="上一页${label}">上一页</button><button data-boundary="${page.offset+page.limit>=page.total}" ${page.offset+page.limit>=page.total?'disabled':''} onclick="MovieDetailView.page('${kind}',${page.offset+page.limit})" aria-label="下一页${label}">下一页</button></div>`}
- function partButton(part,selected){
+ function partButton(part,selected,single=false){
   const active=part.id===selected.id;
-  return `<button class="moviePartButton ${active?'accent':''}" ${active?'aria-current="true"':''} onclick="openVideo(${part.id},true)">
-    <span class="moviePartThumbnail"><span aria-hidden="true">${part.part_index}</span><img loading="lazy" decoding="async" src="/thumb/${part.id}-cover.jpg" alt="" onerror="collectionImageFallback(this,${part.id})"></span>
-    <span><strong>第 ${part.part_index} 段</strong><small>${esc(part.resolution_label)}${part.vr?' · VR':''}${part.missing?' · 离线':''}</small></span>
+  return `<button class="moviePartButton ${active?'accent':''}" ${active?'aria-current="true"':''} ${single?'data-play-current-part':`onclick="openVideo(${part.id},true)"`} ${single&&part.missing?'disabled data-boundary="true"':''}>
+    <span class="moviePartThumbnail"><span aria-hidden="true">${part.part_index||1}</span><img loading="lazy" decoding="async" src="/thumb/${part.id}-cover.jpg" alt="" onerror="collectionImageFallback(this,${part.id})"></span>
+    <span><strong>${single?'播放完整影片':`第 ${part.part_index} 段`}</strong><small>${esc(part.resolution_label)}${part.vr?' · VR':''}${part.missing?' · 离线':''}</small></span>
   </button>`;
  }
+ $('partPicker').addEventListener('click',event=>{
+  if(event.target.closest('[data-play-current-part]'))detail.querySelector('.playback-actions .accent')?.click();
+ });
  function render(){
   if(!current||!detail.open)return;
   cancelComparison();
   const d=current,versions=[...d.versions.items];for(const pinned of [d.default_version,d.active_version])if(pinned&&!versions.some(v=>v.version_key===pinned.version_key))versions.unshift(pinned);
-  $('versionPicker').innerHTML=d.versions.total>1?`<label>播放版本 <select id="versionSelect" onchange="MovieDetailView.chooseVersion(this)">${versions.map(v=>`<option value="${v.resume_id}" ${v.version_key===d.active_version.version_key?'selected':''}>${esc(v.version_label)} · ${v.part_count} 段${v.version_key===d.default_version_key?' · 默认':''}</option>`).join('')}</select></label><button onclick="MovieDetailView.prefer()">设为默认版本</button>${d.versions.total>d.versions.limit?pager('versions',d.versions,'版本'):''}${versions.length>d.versions.items.length?'<small class="moviePinnedHint">当前 / 默认版本固定列出</small>':''}<details class="versionComparison" ontoggle="MovieDetailView.compare(this)"><summary>对比版本</summary><div class="versionComparisonResults" aria-live="polite"></div></details>`:'';
+  $('versionPicker').innerHTML=d.versions.total>1?`<label>播放版本 <select id="versionSelect" onchange="MovieDetailView.chooseVersion(this)">${versions.map(v=>`<option value="${v.resume_id}" ${v.version_key===d.active_version.version_key?'selected':''}>${esc(v.resolution_label||'画质未记录')} · 版本 ${d.versions.items.includes(v)?d.versions.offset+d.versions.items.indexOf(v)+1:'（固定）'} · ${v.part_count} 段${v.version_key===d.default_version_key?' · 默认':''}</option>`).join('')}</select></label><button onclick="MovieDetailView.prefer()">设为默认版本</button>${d.versions.total>d.versions.limit?pager('versions',d.versions,'版本'):''}${versions.length>d.versions.items.length?'<small class="moviePinnedHint">当前 / 默认版本固定列出</small>':''}<details class="versionComparison" ontoggle="MovieDetailView.compare(this)"><summary>对比版本</summary><div class="versionComparisonResults" aria-live="polite"></div></details>`:'';
+  if(d.versions.total>1&&d.versions.total<=4&&versions.length===d.versions.total){
+   const choices=document.createElement('div');choices.className='glassVersionChoices';
+   choices.setAttribute('role','group');choices.setAttribute('aria-label','播放版本');
+   for(const [index,version] of versions.entries()){
+    const button=document.createElement('button');button.type='button';button.value=version.resume_id;
+    const quality=version.resolution_label||'';
+    const unique=quality&&versions.filter(v=>v.resolution_label===quality).length===1;
+    button.textContent=unique?quality:['版本 '+(index+1),quality].filter(Boolean).join(' · ');
+    button.setAttribute('aria-pressed',String(version.version_key===d.active_version.version_key));
+    button.title=button.textContent+' · '+version.part_count+' 段';button.onclick=()=>chooseVersion(button);
+    choices.append(button);
+   }
+   $('versionPicker').prepend(choices);
+  }
   $('partPicker').classList.add('pagedParts');
-  $('partPicker').innerHTML=d.parts.total>1?`${pager('parts',d.parts,'分段')}<div class="moviePartButtons">${d.parts.items.map(part=>partButton(part,d.selected)).join('')}</div>`:'';
-  detail.querySelector('.dialogTools').hidden=d.versions.total<2&&d.parts.total<2;
+  $('partPicker').innerHTML=d.parts.total>1?`${pager('parts',d.parts,'分段')}<div class="moviePartButtons">${d.parts.items.map(part=>partButton(part,d.selected)).join('')}</div>`:
+   `<div class="moviePartButtons glassSinglePart">${partButton(d.selected,d.selected,true)}</div>`;
+  const tools=detail.querySelector('.dialogTools');
+  tools.classList.toggle('singlePartOnly',d.versions.total<2&&d.parts.total<2);
+  tools.hidden=tools.classList.contains('singlePartOnly')&&document.documentElement.dataset.material!=='glass';
  }
  async function compare(panel){
   if(!panel.isConnected)return;
@@ -42,7 +62,7 @@ window.MovieDetailView=(()=>{
    if(!response.ok)throw Error('无法加载版本对比，请关闭后重新展开。');
    const result=await response.json();
    if(request.signal.aborted||!panel.isConnected||!panel.open||current!==d)return;
-   target.innerHTML=`<div class="versionComparisonTable"><table><thead><tr><th>版本</th><th>分辨率</th><th>代表文件编码</th><th>估算平均码率</th><th>文件大小</th><th>分段</th><th>外挂字幕</th><th>检查结果</th></tr></thead><tbody>${result.versions.map(v=>{
+   target.innerHTML=`<div class="versionComparisonTable"><table><thead><tr><th>版本</th><th>分辨率</th><th>代表文件编码</th><th>估算平均码率</th><th>文件大小</th><th>分段</th><th>外挂字幕</th><th>检查结果</th></tr></thead><tbody>${result.versions.map((v,index)=>{
     const bitrate=v.estimated_bitrate===null?'未知':(v.estimated_bitrate/1000000).toFixed(2)+' Mbps';
     const origins={manual:'手动标记',automatic:'待复核',automatic_confirmed:'已确认'};
     const quality=(v.quality_evidence||[]).map(issue=>`<div>${esc(origins[issue.source])} · ${esc(issue.label)}（${Number(issue.parts)} 段）</div>`).join('');
@@ -51,7 +71,7 @@ window.MovieDetailView=(()=>{
     const gaps=evidence.gaps.map(([a,b])=>a===b?a:a+'–'+b).join('、');
     const parts=[v.part_count+' 段',evidence.offline?evidence.offline+' 段离线':'',gaps?'缺 '+evidence.gap_count+' 段（'+gaps+'）':''].filter(Boolean).join(' · ');
     const subs=evidence.subtitle_formats.join('、')||(evidence.inventory_parts?'未发现':'待盘点');
-    return `<tr><th scope="row"><button onclick="openVideo(${v.resume_id},true)">${esc(v.version_label)}</button></th><td>${esc(v.resolution_label)}</td><td>${esc(v.codec||'未知')}</td><td>${bitrate}</td><td>${diskBytes(v.size)}</td><td>${parts}</td><td>${subs} · ${evidence.inventory_parts}/${v.part_count} 段已盘点</td><td>${v.missing?'离线 · ':''}${v.checks.probe_errors?'探测失败 '+v.checks.probe_errors+' 段 · ':''}${v.checks.errors?'解码异常 '+v.checks.errors+' 段 · ':''}${checked?'检查通过 '+v.checks.passed+' / '+v.part_count+' 段':'暂无有效检查'}${quality}</td></tr>`;
+    return `<tr><th scope="row"><button onclick="openVideo(${v.resume_id},true)">${index<d.versions.items.length?'版本 '+(d.versions.offset+index+1):'固定版本'}${v.version_key===d.default_version_key?' · 默认':''}</button><details class="versionFile"><summary>代表文件</summary><span class="path">${esc(v.representative_path||v.version_label)}</span></details></th><td data-label="分辨率">${esc(v.resolution_label)}</td><td data-label="编码">${esc(v.codec||'未知')}</td><td data-label="估算码率">${bitrate}</td><td data-label="大小">${diskBytes(v.size)}</td><td data-label="分段">${parts}</td><td data-label="外挂字幕">${subs} · ${evidence.inventory_parts}/${v.part_count} 段已盘点</td><td data-label="文件检查">${v.missing?'离线 · ':''}${v.checks.probe_errors?'探测失败 '+v.checks.probe_errors+' 段 · ':''}${v.checks.errors?'解码异常 '+v.checks.errors+' 段 · ':''}${checked?'检查通过 '+v.checks.passed+' / '+v.part_count+' 段':'暂无有效检查'}${quality}</td></tr>`;
    }).join('')}</tbody></table></div><small class="muted">码率按文件大小和时长估算，包含音轨等开销。分段缺口按已知编号计算。外挂字幕取自最近盘点，内封字幕另计。</small>`;
   }catch(error){if(!request.signal.aborted)target.textContent=error.message||'无法加载版本对比。'}
  }
@@ -79,6 +99,6 @@ window.MovieDetailView=(()=>{
    notice.innerHTML=`${esc(error.message)} <button onclick="openVideo(${d.selected.id},true)">重新打开作品</button>`;
   }finally{if(ticket===epoch)busy(false)}
  }
- detail.addEventListener('close',()=>{cancelPending();current=null});
+ detail.addEventListener('close',()=>{if(!detail.open){if(!window.serverBrowse?.reopeningDetail)cancelPending();current=null}});
  return {compare,movie,show,page,prefer,chooseVersion,cancelPending,parameters,restore:render,get generation(){return epoch}};
 })();

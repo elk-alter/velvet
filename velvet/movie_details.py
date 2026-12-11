@@ -95,7 +95,11 @@ class MovieDetails:
             SELECT d.root,d.id,(SELECT id FROM inventory_snapshots WHERE device_id=d.id
                 AND state IN ('done','partial') ORDER BY created DESC,id DESC LIMIT 1) AS snapshot
             FROM storage_devices d""") if r['snapshot']]
+        paths=dict(connection.execute(
+            f"SELECT version_key,path FROM browse_version_rows WHERE movie_key=? AND version_key IN ({placeholders})",
+            (movie_key,*keys)))
         for version in versions:
+            version['representative_path']=paths.get(version['version_key'],'')
             version['parts_evidence'] = self.part_evidence(connection,movie_key,version['version_key'],devices)
             key=version['version_key']
             version['checks']=checks.get(key,{'passed':0,'errors':0,'probe_errors':0})

@@ -41,7 +41,7 @@ class ArchivePreviews:
         threading.Thread(target=work,daemon=True).start()
         return {'id':ident}
 
-    def page(self,ident,state='all',offset=0,cancel=False):
+    def page(self,ident,state='all',offset=0,cancel=False,group=None,category=None):
         with self.lock:
             record=self.items.get(ident)
             if not record:raise ValueError('试算已过期，请重新预览')
@@ -51,9 +51,20 @@ class ArchivePreviews:
                 return {'state':'cancelled'}
             if record['state']!='done':
                 return {k:v for k,v in record.items() if k in ('state','phase','message','processed')}
-            if state not in ('all','ready','review','archived','working'):raise ValueError('无效的状态筛选')
+            if state not in ('all','batch','migration-batch','ready','review','review-groups','archived','working'):raise ValueError('无效的状态筛选')
             result=record['result']
             rows=result['items']
-            if state!='all':rows=[r for r in rows if r['display_state']==state]
+            if category:rows=[r for r in rows if r.get('category')==category]
+            if group:rows=[r for r in rows if r['group']==group]
+            if state=='batch':rows=[r for r in rows if r.get('in_batch')]
+            elif state=='migration-batch':rows=[r for r in rows if r.get('in_migration')]
+            elif state=='review-groups':
+                groups={}
+                for item in rows:
+                    if item['state']!='review':continue
+                    if item['group'] not in groups:groups[item['group']]=dict(item,group_count=0)
+                    groups[item['group']]['group_count']+=1
+                rows=list(groups.values())
+            elif state!='all':rows=[r for r in rows if r['display_state']==state]
             offset=max(0,int(offset))
             return {k:v for k,v in result.items() if k!='items'}|dict(state='done',items=rows[offset:offset+50],offset=offset,matched=len(rows))

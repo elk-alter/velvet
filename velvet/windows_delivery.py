@@ -2,7 +2,6 @@
 
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import socket
@@ -11,17 +10,19 @@ import stat
 import subprocess
 import sys
 import tempfile
+import venv
 from contextlib import closing
+from pathlib import Path
 from urllib.error import URLError
 from uuid import uuid4
-import venv
 
 from service_control import LOCAL_HTTP, local_instance, stop
+
 from .data_guard import DataGuard
+from .frontend_assets import check as check_frontend
 from .organization_preflight import no_links
 from .restore_reconciliation import journal, metadata_only
 from .video_ids import IMAGE_ID
-
 
 DATABASES = ('library.db', 'builtin-scraper.db')
 TOP_LEVEL_DATA = {'settings.json', 'tag_rules.json', 'gfriends-index.json', 'backup-verification.json'}
@@ -33,7 +34,7 @@ PROGRAM_FILES = ('app.py', 'service_control.py', 'full_backup.py', 'VERSION', 'L
 
 def version(program):
     value = (program / 'VERSION').read_text('utf-8-sig').strip()
-    if not re.fullmatch(r'\d+\.\d+\.\d+(?:-[a-z]+\.\d+)?', value):
+    if not re.fullmatch(r'\d+\.\d+\.\d+(?:-[a-z]+\.\d+(?:\.\d+)?)?', value):
         raise ValueError('程序版本文件无效')
     return value
 
@@ -133,12 +134,29 @@ def service(slot, action, *, browser=False):
     subprocess.run(command, cwd=program, env=env, check=True, timeout=150)
 
 
+def verify_frontend(program):
+    """A legacy installer has neither artifact. A staged one must have both."""
+    manifest = program / 'windows' / 'frontend.json'
+    candidate = program / 'web' / 'candidate'
+    if not manifest.exists() and not candidate.exists():
+        return None
+    if not manifest.is_file() or not (candidate / 'index.html').is_file():
+        raise ValueError('安装包缺少前端清单或首页')
+    files = {path.relative_to(candidate).as_posix(): path.read_bytes()
+             for path in candidate.rglob('*') if path.is_file()}
+    return check_frontend(json.loads(manifest.read_bytes()), files)
+
+
 def verify_service(slot):
     url = local_instance(Path(slot['data']))['url']
     with LOCAL_HTTP.open(url + '/api/health', timeout=5) as response:
         health = json.load(response)
     with LOCAL_HTTP.open(url + '/', timeout=5) as response:
-        page_ready = response.headers.get_content_type() == 'text/html' and b'Velvet' in response.read(4096)
+        head = response.read(4096)
+        page_ready = response.headers.get_content_type() == 'text/html' and b'Velvet' in head
+        if slot.get('frontend'):
+            marker = f'name="velvet-build" content="{slot["frontend"]}"'.encode()
+            page_ready = page_ready and marker in head
     if health.get('version') != slot['version'] or not page_ready or health.get('server_mode'):
         raise ValueError('新程序的健康检查或首页校验失败')
     return url
@@ -161,6 +179,7 @@ def install_program(source, program, wheelhouse):
 
 def install(source, home, data, port, *, previous_program=None, wheelhouse=None):
     app_version = version(source)
+    frontend = verify_frontend(source)
     home.mkdir(parents=True, exist_ok=True)
     with DataGuard(home / 'installer'):
         installed = active(home)['current']
@@ -188,8 +207,12 @@ def install(source, home, data, port, *, previous_program=None, wheelhouse=None)
         slot_id = f'{app_version}-{uuid4().hex[:8]}'
         program = home / 'versions' / slot_id
         python = install_program(source, program, wheelhouse)
+        if verify_frontend(program) != frontend:
+            raise ValueError('安装后的前端构建号与原包不一致')
         target = data.with_name(f'velvet-data-{slot_id}') if existing else data
         slot = {'program': str(program), 'data': str(target), 'python': python, 'version': app_version, 'port': port}
+        if frontend:
+            slot['frontend'] = frontend
         if before:
             stop(data, 60)
         starting = False
@@ -206,7 +229,7 @@ def install(source, home, data, port, *, previous_program=None, wheelhouse=None)
                 shutil.copy2(source / 'windows' / name, staged)
                 staged.replace(launcher)
             activate(home, slot, previous)
-        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+        except (OSError, RuntimeError, ValueError, sqlite3.Error, subprocess.SubprocessError):
             if starting and instance(target):
                 stop(target, 60)
             if before:
@@ -222,6 +245,10 @@ def rollback(home):
         if not current or not previous:
             raise ValueError('没有可回滚的安装版本')
         now, old = Path(current['data']), Path(previous['data'])
+        if previous.get('frontend') and verify_frontend(Path(previous['program'])) != previous['frontend']:
+            raise ValueError('回退目标的前端构建号与安装记录不一致')
+        if not all((folder / 'library.db').is_file() for folder in (now, old)):
+            raise ValueError('当前或回退资料目录缺少数据库，已取消回退')
         running = instance(now)
         if running:
             stop(now, 60)
@@ -235,7 +262,7 @@ def rollback(home):
             service(previous, 'start')
             url = verify_service(previous)
             activate(home, previous, current)
-        except (OSError, ValueError, subprocess.SubprocessError):
+        except (OSError, RuntimeError, ValueError, sqlite3.Error, subprocess.SubprocessError):
             if starting and instance(old):
                 stop(old, 60)
             if running:

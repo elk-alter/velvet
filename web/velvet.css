@@ -416,8 +416,8 @@ dialog::backdrop { background: #121b335e; backdrop-filter: blur(4px); }
   .top .row { flex-wrap: wrap; }
   .top .row button { font-size: 12px; padding-inline: 9px; }
   .libraryHeader { position: relative; padding-top: 2px; }
-  .libraryHeader #viewMenu { position: absolute; top: 0; right: 0; }
-  .libraryHeader h2 { padding-right: 106px; }
+  .libraryHeader #viewMenu { position: relative; flex: none; }
+  .libraryHeader h2 { padding-right: 0; }
   .filterPanel .toolbar {
     display: flex;
     flex-wrap: nowrap;
@@ -449,3 +449,88 @@ dialog::backdrop { background: #121b335e; backdrop-filter: blur(4px); }
 }
 
 .privacyMode.privacyText .historyMediaTitle { visibility: hidden; }
+
+.watchShortcuts{display:flex;gap:8px;align-items:center;margin:2px 0 10px}
+.watchShortcuts button{background:transparent;color:var(--accent);padding:5px 12px}
+#externalPlayback,#revealPlayback,#filmPhysicalFiles{background:transparent;font-weight:normal}
+@media(max-width:750px){
+ #libraryPage .libraryHeader{align-items:center;display:flex;flex-direction:row;justify-content:space-between;gap:6px;margin:0 0 4px}
+ #libraryPage .libraryActions{display:flex;flex-wrap:nowrap;align-items:center;gap:6px}
+ #libraryPage .toolbarMenuItems{max-height:65vh;overflow:auto;min-width:180px}
+ #libraryPage .filterPanel{margin:0 0 6px;padding:6px}
+ #libraryPage .searchRow{display:flex;flex-wrap:nowrap;gap:6px}
+ #libraryPage .searchBox{flex:1 1 0;min-width:0}
+ #libraryPage .searchBox input{width:100%;min-width:0}
+ #libraryPage .watchShortcuts{margin-bottom:4px}
+ #libraryPage #topPagination,#libraryPage #activeTags:empty,#libraryPage #notice:empty,#libraryPage #status:empty{display:none}
+ #libraryPage #clearFiltersButton:not(.active){margin-bottom:3px!important}
+}
+
+/* Cinema surfaces share the existing theme preference and leave management controls scoped to their own palette. */
+#libraryPage,#detail{--accent:#6c4884;--accent-soft:#f0e8f4;--on-accent:#fff}
+html[data-theme="dark"] body:has(#managerView[hidden]):has(#libraryPage:not([hidden])) main,
+html[data-theme="dark"] :is(#libraryPage,#detail){
+ --bg:#101014;--panel:#19181e;--surface-quiet:#222027;--surface-raised:#26232c;
+ --line:#39353f;--text:#f4f0f5;--muted:#bcb4c1;--accent:#d4b6df;--accent-soft:#352b3c;--on-accent:#24172c;--control:#27232d;
+ background-color:var(--bg);color:var(--text)
+}
+#libraryPage #topPagination[hidden],#libraryPage .cardUnknown{display:none}
+#libraryPage .movieCard{border-radius:12px;overflow:hidden;background:var(--panel);border-color:var(--line)}
+#libraryPage .movieCard .picture{border-radius:0}
+#libraryPage .movieCard .info{display:flex;flex-direction:column;gap:5px;padding:10px 12px 12px}
+#libraryPage .movieCard .info>b{order:-2;line-height:1.35;font-size:16px;letter-spacing:.01em}
+#libraryPage .movieCard .movieCode{font-size:11px;color:var(--muted);margin:0}
+#libraryPage .cardTechnical,#libraryPage .movieMeta{margin:0}
+#libraryPage .cardTopFlags span{background:rgba(20,18,23,.84);color:#f4f0f4}
+.watchProgress{display:flex;align-items:center;gap:8px;color:var(--muted);font-variant-numeric:tabular-nums}
+.watchProgress progress{width:clamp(32px,45%,105px);height:4px;accent-color:var(--accent)}
+#libraryPage .toolbarMenuItems label{display:flex;align-items:center;gap:10px;padding:6px}
+#detail .filmHero{position:relative;isolation:isolate;overflow:hidden;background:var(--panel);padding:clamp(16px,3vw,32px);
+ grid-template-columns:clamp(110px,20%,175px) minmax(0,1fr);gap:clamp(18px,3vw,32px)}
+.cinemaBackdrop{position:absolute;inset:0;z-index:-2;width:100%;height:100%;object-fit:cover;object-position:50% 40%;pointer-events:none}
+#detail .filmHero::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(100deg,color-mix(in srgb,var(--panel) 86%,transparent),color-mix(in srgb,var(--panel) 97%,transparent) 60%)}
+#detail .filmPoster{width:100%;border-radius:8px;box-shadow:0 6px 18px #0003}
+#detail .filmPoster #coverPreview{object-fit:contain!important}
+#detail .filmPoster:has(#coverPreview[style*="display: none"]){display:none}
+#detail .filmHero:has(#coverPreview[style*="display: none"]){grid-template-columns:minmax(0,1fr)}
+#detail .filmSummary{min-width:0}
+#detail #filmSummary h2{font-size:clamp(22px,3vw,36px);line-height:1.2;margin:0 0 8px;overflow-wrap:anywhere}
+#detail .filmFacts{align-items:center;gap:6px 12px}
+#detail #filmSummary .filmFacts span{background:none;padding:0;color:var(--muted);font-size:13px}
+#detail .playback-actions{margin:16px 0 12px}
+#detail .playback-actions .accent{border-radius:100px;padding:8px 22px;background:var(--accent);color:var(--on-accent)}
+#detail .filmCredits{margin:8px 0;gap:3px}
+#detail .filmCredits>div{display:grid;grid-template-columns:3.5em minmax(0,1fr);align-items:baseline;gap:4px}
+#detail .filmCredits dd{display:flex;align-items:baseline;gap:3px 8px;flex-wrap:wrap}
+#detail .filmCredits dd button{min-height:28px;margin:0;padding:3px 0;color:var(--accent);text-decoration:none;font-size:14px}
+#detail .filmCredits dd button:hover{text-decoration:underline}
+.additionalCast summary{color:var(--muted);cursor:pointer;padding:4px 0}
+#detail .filmSummary .dialogTools{margin:12px 0 0;padding:6px 0;background:none;border-top:1px solid var(--line)}
+#detail .dialogTools[hidden],#detail .cinemaBackdrop[hidden],html.privacyMode #detail .cinemaBackdrop{display:none!important}
+.privacyMode.privacyText :is(.filmCode,.relatedActorProfile>summary,#filmCreditLinks dd){visibility:hidden}
+.relatedActorProfile>summary{cursor:pointer;padding:8px 0;color:var(--muted)}
+#detail .filmFacts:empty,#detail .filmCredits:empty{display:none}
+@media(max-width:750px){
+ #detail .filmHero{display:block;padding:16px}
+ #detail .filmPoster{float:right;width:66px;margin:0 0 7px 10px}
+ #detail .playback-actions{clear:both;margin:12px 0 8px}
+ #detail .dialogBody{padding:10px}
+ #detail .filmCredits dd button{min-height:32px}
+ #libraryPage .movieCard .info{padding:8px 9px 10px}
+ #libraryPage .movieCard .info>b{font-size:14px}
+}
+
+.archiveBatch { min-width: 0; overflow-wrap: anywhere; }
+.archiveBatch dl { display: grid; grid-template-columns: auto minmax(0,1fr); gap: .4rem 1rem; }
+.archiveBatch dd { margin: 0; user-select: text; }
+.archiveBatch small, .diskFile .path small { display: block; color: var(--muted); }
+#toolDialog:has(#migrationImpact) { max-height: 92dvh; }
+#toolDialog:has(#migrationImpact)[open] { display: flex; flex-direction: column; }
+#toolDialog:has(#migrationImpact) :is(.dialogChrome,#toolFooter) { flex: none; background: var(--panel); }
+#toolDialog:has(#migrationImpact) #toolBody { min-height: 0; overflow: auto; overflow-wrap: anywhere; }
+#toolDialog:has(#migrationImpact) #toolFooter { padding-bottom: max(12px,env(safe-area-inset-bottom)); }
+@media (max-width: 650px) {
+ #toolDialog:has(#migrationImpact) #toolFooter { display: grid; gap: 4px; }
+ #toolDialog:has(#migrationImpact) #toolFooter :is(button,label), .archiveActions button { min-height: 44px; }
+}
+#archiveRouteSummary { white-space: pre-line; overflow-wrap: anywhere; }

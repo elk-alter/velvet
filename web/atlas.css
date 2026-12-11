@@ -1,0 +1,256 @@
+/* Library shell and shared detail layout. */
+:root,html[data-theme=light] {--bg:#f9f9f8;--sidebar:#f3f3f1;--panel:#fff;--surface-raised:#fff;--surface-quiet:#efefed;--control:#fff;--line:#dededb;--text:#1c1c1e;--muted:#636368;--accent:#504260;--accent-soft:#eeeaf3;--on-accent:white;--sidebar-width:clamp(200px,16.5vw,238px);--atlas-fill:#28282a;--atlas-on:#fff}
+html[data-theme=dark],html[data-theme=dark] body:has(#managerView[hidden]):has(#libraryPage:not([hidden])) main,html[data-theme=dark] :is(#libraryPage,#detail) {--bg:#0c0c0d;--sidebar:#111112;--panel:#181819;--surface-quiet:#232325;--surface-raised:#202022;--control:#202022;--line:#333335;--text:#f3f3f2;--muted:#aaa9ad;--accent:#cbbddd;--accent-soft:#302c36;--on-accent:#17151a;--atlas-fill:#e9e7ea;--atlas-on:#171719}
+html[data-theme=light] :is(#libraryPage,#detail){--accent:#58486b;--accent-soft:#eeeaf3}
+body>aside{width:var(--sidebar-width);background:var(--sidebar);border-right:1px solid var(--line);display:flex;flex-direction:column;overflow-y:auto;box-sizing:border-box}
+aside .brand h1,.atlasWord{font:600 26px/1 Georgia,serif;letter-spacing:-1px}
+aside .brandMark{background:#cdbddd;color:#30233c;box-shadow:none;border-radius:8px}
+aside .brand small{display:none}aside .foot{margin-top:auto!important}
+main,.managerView{margin-left:var(--sidebar-width)}
+.atlasBar{display:flex;align-items:center;gap:8px;padding:10px var(--page-padding);margin-left:var(--sidebar-width);border-bottom:1px solid var(--line);background:var(--bg)}
+.atlasBar > button{padding:4px 10px;min-height:32px;background:transparent;border:1px solid var(--line);color:var(--text);border-radius:8px}
+.atlasWord{display:none}.atlasTheme{margin-left:auto}.atlasFold>aside{display:none}body.atlasFold :is(main,.managerView,.atlasBar){margin-left:0}
+.atlasTabs,.atlasScrim[hidden]{display:none}
+#libraryPage .atlasSearch{width:min(100%,660px);margin:0 auto 20px;border-radius:22px;background:var(--surface-quiet);border:1px solid var(--line);box-sizing:border-box}
+#libraryPage .atlasSearch > input{background:transparent;border:none;width:100%}
+.libraryHeader>div:first-child{display:flex;align-items:baseline;gap:10px}.atlasCount{color:var(--muted);white-space:nowrap}
+#libraryPage .libraryHeader{margin:0 0 10px;min-height:0}.libraryHeader .privacyToggle{display:none}
+.atlasFilters{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 12px}
+.atlasFilters button:not(.officialGlass *),#libraryPage .atlasFilters #openFilters{border-radius:18px;padding:5px 13px;min-height:30px;background:var(--control);border:1px solid var(--line);color:var(--text)}
+.atlasFilters button:not(.officialGlass *)[aria-pressed=true],#detail .playback-actions .accent{background:var(--atlas-fill);color:var(--atlas-on)}
+#libraryPage>.filterPanel:has(.searchRow:empty){padding:0;border:0;margin:0}.atlasResume[hidden],.atlasRecent[hidden]{display:none}
+.atlasResume{margin-bottom:20px}.atlasResume h3,.atlasRecent{font-size:19px;font-weight:650;letter-spacing:-.03em;margin:10px 0}
+.atlasRecent{display:block;padding:0;background:none;border:none;color:var(--text)}
+.atlasResumeList{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.atlasResumeCard{position:relative;aspect-ratio:2.45;width:100%;padding:0;overflow:hidden;border:0;border-radius:10px;background:#353538;color:white;text-align:left}
+.atlasResumeCard img{width:100%;height:100%;object-fit:contain}
+.atlasResumeCaption{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;gap:2px;padding:12px;background:linear-gradient(transparent 15%,#000b)}
+.atlasResumeCaption strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.atlasResumeCard progress{position:absolute;bottom:0;left:0;width:100%;height:4px;accent-color:#c7aadd}
+.privacyMode .atlasResumeCard img{visibility:hidden}.privacyMode.privacyText .atlasResumeCaption strong{visibility:hidden}
+#libraryPage #grid{grid-template-columns:repeat(5,minmax(0,1fr));gap:20px 14px}
+body[data-video-layout=landscape] #libraryPage #grid{grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr))}
+#libraryPage .movieCard{border:0;background:transparent;box-shadow:none;border-radius:0}
+#libraryPage .movieCard .picture{border-radius:9px}body[data-video-layout=poster] #libraryPage .movieCard .picture{aspect-ratio:4/5}
+#libraryPage .movieCard .info{padding:8px 1px;gap:3px}#libraryPage .movieCard .info>b{font-size:14px;min-height:0;margin:0}
+#libraryPage .cardTopFlags span{font-size:10px;border-radius:4px;background:#18181bce}.atlasFacts{min-width:0;align-self:start;padding:16px;border:1px solid var(--line);background:var(--panel);border-radius:12px}
+.atlasFacts h3{margin:0 0 12px;font-size:16px}.atlasFacts:has(#filmCreditLinks:empty):has(.dialogTools[hidden]){display:none}
+#detail[open]{box-sizing:border-box;position:fixed;inset:0 0 0 auto;width:calc(100% - var(--sidebar-width));height:100dvh;max-width:none;max-height:100dvh;margin:0;border-radius:0;background:var(--bg)}
+.atlasFold #detail[open]{width:100%}#detail .dialogBody{padding:18px clamp(16px,2.5vw,36px)}
+#detail .filmHero,#detail .filmHero:has(#coverPreview[style*="display: none"]){display:grid;grid-template-columns:minmax(0,1.8fr) minmax(210px,1fr);grid-template-areas:'art facts' 'summary facts';align-items:start;gap:16px 24px;padding:0;border:0;border-radius:0;background:none;box-shadow:none}
+#detail .filmHero::before{display:none}#detail .filmHero .filmPoster{grid-area:art;display:block;float:none;position:relative;overflow:hidden;width:100%;height:auto;aspect-ratio:2.1;margin:0;border-radius:12px;box-shadow:none}
+#detail .filmPoster #coverPreview,#detail .filmPoster .cinemaBackdrop{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;z-index:0;border-radius:0}
+#detail .filmPoster:has(#coverPreview[style*="display: none"]):has(.cinemaBackdrop[hidden]){display:none}
+#detail .filmSummary{grid-area:summary}#detail .atlasFacts{grid-area:facts}#detail .atlasFacts .dialogTools{padding:10px 0 0;margin-top:10px}
+#detail .playback-actions{margin:10px 0}#detail .filmGallery{border-top:1px solid var(--line);padding-top:18px}
+#actorsGrid .actorPhoto{border-radius:50%;aspect-ratio:1;margin:8px auto;max-width:140px;overflow:hidden}
+.managerHeader,.managerBody{box-shadow:none}.managerNav button[aria-current=page]{background:var(--accent-soft);color:var(--accent)}
+@media(max-width:1000px) and (min-width:751px){#libraryPage #grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:750px){
+ body>aside,body.atlasFold>aside{display:none}body>aside.atlasOpen{display:flex;position:fixed;inset:0 auto 0 0;width:min(290px,84vw);height:100dvh;z-index:1010;overflow-y:auto;padding:16px;background:var(--sidebar)}
+ aside.atlasOpen :is(#managerLinks,#libraryShelves,.browseLinks){display:grid;grid-template-columns:1fr}aside.atlasOpen .brand{display:flex}aside.atlasOpen #navigationToggle{display:block;margin-left:auto}
+ .atlasScrim:not([hidden]){display:block;position:fixed;inset:0;z-index:1009;background:#0008;border:0;border-radius:0;width:100%;height:100%;padding:0}
+ main,.managerView,.atlasBar{margin-left:0}.atlasBar{padding:7px 14px;gap:7px}.atlasWord{display:inline;font-size:23px}
+ .atlasTabs{position:fixed;inset:auto 0 0;display:grid;grid-template-columns:repeat(4,1fr);padding:3px 0 max(3px,env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line);z-index:30}
+ .atlasTabs > button{display:grid;place-items:center;gap:2px;min-height:43px;border:0;background:none;color:var(--muted);font-size:10px}
+ .atlasTabs > button[aria-current=page]{color:var(--text);font-weight:700}.atlasTabs svg{width:17px;height:17px}
+ main,.managerView{padding-bottom:72px}#libraryPage .atlasSearch{margin-bottom:12px}.atlasFilters{gap:5px;margin-bottom:8px}
+ .atlasFilters button:not(.officialGlass *),#libraryPage .atlasFilters #openFilters{padding:4px 10px}
+ #libraryPage #grid,body[data-video-layout=landscape] #libraryPage #grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 8px}
+ body[data-video-layout=landscape] #libraryPage #grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #libraryPage .movieCard .info>b{font-size:12px}#libraryPage .movieCard .info{padding:5px 1px}
+ .atlasResumeList{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:47%;overflow-x:auto;gap:8px;scroll-snap-type:x proximity}
+ .atlasResumeCard{aspect-ratio:1.9;scroll-snap-align:start}.atlasResumeCaption{padding:8px;font-size:12px}
+ #detail[open]{width:100%;height:100dvh}#detail .dialogBody{padding:12px 16px}
+ #detail .filmHero,#detail .filmHero:has(#coverPreview[style*="display: none"]){grid-template-columns:minmax(0,1fr);grid-template-areas:'art' 'summary' 'facts';gap:10px}
+ #detail .atlasFacts{padding:11px 13px}#detail .atlasFacts h3{margin:0 0 6px}#detail #filmSummary h2{font-size:27px}
+}
+
+.atlasMark{display:inline-grid;place-items:center;font:600 20px Georgia,serif;width:30px;height:30px;margin-right:8px;border-radius:8px;background:#403052;color:#e2cdef}
+.atlasResumeCard{background:transparent;aspect-ratio:auto;overflow:visible;color:var(--text)}
+.atlasResumeArt{position:relative;display:block;aspect-ratio:2.45;background:#363439;overflow:hidden;border-radius:8px}
+.atlasResumePlay{position:absolute;bottom:8px;left:8px;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;color:white;background:#141416a8;border:1px solid #fff6;font:11px system-ui}
+.atlasResumeCaption{position:static;background:none;padding:5px 0;gap:0}.atlasResumeCaption small{color:var(--muted)}
+#libraryPage .movieCard .cardTechnical .cardResolution{display:none}
+#libraryPage .cardTechnical:has(.cardResolution:only-child),#libraryPage .movieMeta:empty{display:none}
+#libraryPage .cardPreviewAction{min-height:25px;padding:3px 6px;font-size:10px;opacity:0}
+#libraryPage .movieCard:is(:hover,:focus-within) .cardPreviewAction{opacity:1}
+#detail .atlasFacts:has(#filmCreditLinks[hidden]):has(.dialogTools[hidden]){display:none}
+#detail .atlasPlot{max-width:70ch;line-height:1.55}#detail .atlasPlot h3{margin-bottom:4px}
+#categoriesPage .categoryGrid{display:flex;flex-direction:column;gap:0;border-block:1px solid var(--line)}
+#categoriesPage .categoryCard{border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;padding:0}
+#categoriesPage .categoryOpen{min-height:50px;display:flex;align-items:center;gap:12px;padding:6px 48px 6px 4px}
+#categoriesPage .categoryArt{width:34px;height:34px;border-radius:6px;flex:none}#categoriesPage .categoryArt>span{font-size:12px}
+#categoriesPage .categoryOpen strong{margin:0}#categoriesPage .categoryOpen small{margin-left:auto}#categoriesPage .categoryStar{background:var(--surface-quiet);color:var(--text)}
+@media(min-width:751px){body:has(#libraryPage:not([hidden])):has(#managerView[hidden]) .atlasBar{min-height:61px}
+body:has(#managerView[hidden]) #libraryPage .atlasSearch{position:absolute;top:10px;left:calc(50% + var(--sidebar-width)/2);transform:translateX(-50%);width:min(42vw,660px)}
+body.atlasFold:has(#managerView[hidden]) #libraryPage .atlasSearch{left:50%}
+}
+@media(max-width:750px){.atlasResumeArt{aspect-ratio:1.9}.atlasWord{display:flex;align-items:center}
+#libraryPage .cardPreviewAction{opacity:1;border-radius:50%;font-size:0;width:26px;height:26px;border:1px solid #fff4;background:#10101399;color:white}
+#libraryPage .cardPreviewAction::after{content:'▧';font-size:14px}
+}
+
+.atlasBar .privacyToggle,.atlasBar .atlasTheme{border-radius:18px}.managerHeaderActions .privacyToggle{display:none}
+#managerView .managerBody{border-radius:12px;box-shadow:none}#managerView .managerBody>p:first-child{margin-top:0}
+#managerView :is(.sourceSummary,.settingsFacts)>div{border-color:var(--line);background:var(--surface-quiet)}
+#managerView .managerBody .accent{background:var(--atlas-fill);color:var(--atlas-on)}
+.atlasPins[hidden]{display:none}aside .atlasPins{display:grid}#libraryPage .empty{grid-column:1/-1}
+@media(min-width:751px){body>aside .foot{margin-top:0!important}body>aside #managerLinks{flex:1;display:flex;flex-direction:column}body>aside #managerLinks [data-manage=settings]{margin-top:auto}}
+@media(max-width:750px){#managerView .managerBody{padding:12px}.atlasPins button{text-align:left}}
+
+@media(max-width:750px){
+ #managerView .sourceTable:has(td[data-atlas-label]){display:block;width:100%;min-width:0}
+ #managerView .sourceTable:has(td[data-atlas-label]) thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ #managerView .sourceTable:has(td[data-atlas-label]) :is(tbody,tr){display:block;width:100%}
+ #managerView .sourceTable:has(td[data-atlas-label]) tr{padding:6px 0;border-bottom:1px solid var(--line)}
+ #managerView .sourceTable td[data-atlas-label]{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 8px;min-width:0;width:auto;border:0;padding:4px 0;overflow-wrap:anywhere}
+ #managerView .sourceTable td[data-atlas-label]:not([data-atlas-label=""])::before{content:attr(data-atlas-label);font-size:11px;color:var(--muted);min-width:4em}
+}
+
+.atlasShelfHeading{display:flex;align-items:center;justify-content:space-between}.atlasAll{border:0;background:transparent;color:var(--accent);font-size:12px}
+.atlasSceneLink{position:absolute;z-index:1;left:10px;bottom:9px;background:#171719ce;color:white;border:1px solid #fff5;font-size:11px;padding:2px 8px;min-height:25px;border-radius:6px}
+.privacyMode .atlasSceneLink,.atlasSceneLink[hidden]{display:none!important}
+#detail .filmCredits dd button[data-kind]{padding:4px 9px;border-radius:16px;background:var(--surface-quiet);color:var(--text);line-height:1.25}
+#detail .detailSequence{border:1px solid var(--line);border-radius:9px;margin-top:16px}
+.privacyMode.privacyText .atlasPlot{visibility:hidden}
+
+#appearanceDialog{box-sizing:border-box;width:min(390px,calc(100% - 28px));max-height:calc(100dvh - 40px);padding:0;border:1px solid var(--line,#8886);border-radius:16px;background:var(--panel,var(--surface,#222));color:inherit}
+#appearanceDialog .dialogChrome{position:static;display:flex;align-items:center;justify-content:space-between;padding:12px 16px}
+#appearanceDialog h2{font-size:19px;margin:0}#appearanceDialog .dialogBody{padding:4px 16px 16px}
+#appearanceDialog fieldset{display:flex;flex-wrap:wrap;gap:6px;border:0;margin:0 0 14px;padding:0}
+#appearanceDialog legend{font-weight:600;margin-bottom:6px}#appearanceDialog label{display:inline-flex;align-items:center;gap:6px;padding:6px 8px;margin:0;min-height:30px}
+#appearanceDialog fieldset label{border:1px solid var(--line,#8886);border-radius:9px}#appearanceDialog fieldset label:has(:checked){border-color:currentColor}
+#appearanceDialog input{width:16px;height:16px;min-height:0;margin:0;accent-color:var(--accent,#a892c3)}
+
+/* The standard layout keeps reading and playback controls next to the cover. */
+html:not([data-material=glass]) .atlasResumeList {grid-template-columns:repeat(2,minmax(0,1fr))}
+.portraitEditor fieldset:disabled {display:none}
+@media(min-width:751px){
+ html:not([data-material=glass]) #detail .filmHero {grid-template-columns:minmax(200px,.9fr) minmax(0,1.3fr);grid-template-areas:'art summary' 'art facts';gap:12px 24px}
+ html:not([data-material=glass]) #detail .filmPoster {aspect-ratio:4/5;max-height:56vh}
+ html:not([data-material=glass]) #detail .filmSummary h2 {margin-top:0}
+ html:not([data-material=glass]) #detail .atlasFacts {margin:0}
+}
+@media(max-width:750px){
+ html:not([data-material=glass]) #detail .filmHero {grid-template-columns:minmax(0,1fr);grid-template-areas:'summary' 'facts' 'art'}
+ html:not([data-material=glass]) #detail .filmPoster {max-height:170px}
+ #detail .versionComparisonTable table {min-width:0;width:100%}
+ #detail .versionComparisonTable thead {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ #detail .versionComparisonTable :is(table,tbody,tr,th[scope=row]) {display:block}
+ #detail .versionComparisonTable tr {border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px}
+ #detail .versionComparisonTable td {display:grid;grid-template-columns:6em minmax(0,1fr);gap:8px;padding:4px 0;white-space:normal;word-break:normal;text-align:start}
+ #detail .versionComparisonTable td::before {content:attr(data-label);color:var(--muted)}
+ html:not([data-material=glass]) :is(.atlasTabs > button,.atlasFilters button:not(.officialGlass *),.categoryTabs button,.versionComparisonTable th button,#folderDialog .dialogFooter button) {min-height:44px}
+}
+
+.managementDestinations {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px}
+.managementDestinations button {text-align:start;padding:16px;min-height:56px;width:100%;background:var(--surface-raised);color:var(--text);border:1px solid var(--line);border-radius:10px}
+.managementDestinations strong,.managementDestinations small {display:block}
+.managementDestinations small {margin-top:4px;color:var(--muted)}
+#managerView:has(.managerBody[data-route=overview]) :is(.managerBreadcrumb,.managerNav) {display:none}
+html:not([data-material=glass]) #detail .filmHero:has(#coverPreview[style*="display: none"]):has(.cinemaBackdrop[hidden]) {grid-template-columns:minmax(0,1fr);grid-template-areas:'summary' 'facts'}
+
+#archivePreview{scroll-margin-top:calc(var(--archive-header-height,var(--bar-height,52px)) + 1rem)}
+.archiveRoute{font-weight:650;overflow-wrap:anywhere}
+.archiveBatch details{margin-block:.5rem}
+.taskOtherActions{margin-block:1rem}
+.versionComparisonTable th[scope=row] button{max-width:100%;overflow-wrap:anywhere}
+@media(max-width:750px){
+ body:has(.managerBody[data-route="organization-skip"]) .atlasTabs{display:none}
+ #managerView:not([hidden]),body>main{padding-bottom:calc(88px + env(safe-area-inset-bottom))}
+ body:has(.managerBody[data-route="organization-skip"]) #managerView{padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+ .managerBody[data-route="organization-skip"] .diskCheck{scroll-margin-bottom:80px}
+ #detail .dialogFooter,#directoryPicker footer,#toolFooter{padding-bottom:max(12px,env(safe-area-inset-bottom))}
+ #toolDialog:has(#archiveCopyConsent)[open]{display:flex;flex-direction:column;max-height:92dvh}
+ #toolDialog:has(#archiveCopyConsent) #toolBody{overflow:auto;min-height:0}
+ #toolDialog:has(#archiveCopyConsent) #toolFooter{flex:none}
+ #detail .versionComparisonTable :is(tr,td,th){min-width:0;overflow-wrap:anywhere}
+ #detail .versionComparisonTable td{width:auto}
+ body>aside.atlasOpen nav button{display:flex;justify-content:flex-start;align-items:center;text-align:start}
+}
+
+/* The classic edition uses a solid editorial panel and a separate cover plane. */
+html:not([data-material=glass]) {
+ --classic-paper:#f4f2ef;--classic-panel:#fff;--classic-ink:#282333;
+ --classic-muted:#655d6e;--classic-rule:#ded9e1;--classic-accent:#58408a;--classic-soft:#efe8f8;--classic-on:#fff;
+}
+html[data-theme=dark]:not([data-material=glass]) {
+ --classic-paper:#100f16;--classic-panel:#1b1923;--classic-ink:#f7f1fe;
+ --classic-muted:#c2b8cd;--classic-rule:#3d364c;--classic-accent:#c5aeff;--classic-soft:#352848;--classic-on:#1f1630;
+}
+html:not([data-material=glass]) body,
+html:not([data-material=glass]) body :is(main,#libraryPage,#detail,#managerView) {
+ --bg:var(--classic-paper);--panel:var(--classic-panel);--sidebar:var(--classic-panel);
+ --control:var(--classic-panel);--surface-raised:var(--classic-panel);--surface-quiet:var(--classic-soft);
+ --text:var(--classic-ink);--muted:var(--classic-muted);--line:var(--classic-rule);
+ --accent:var(--classic-accent);--on-accent:var(--classic-on);--accent-soft:var(--classic-soft);
+}
+html:not([data-material=glass]) :is(.atlasBar,.atlasTabs){background:var(--classic-panel)}
+html:not([data-material=glass]) .glassFeature:not([hidden]){
+ position:relative;isolation:isolate;display:flex;align-items:center;min-height:245px;
+ margin:0 0 18px;overflow:hidden;border:1px solid var(--line);border-radius:14px;background:var(--panel)
+}
+html:not([data-material=glass]) .glassFeature>img{
+ position:absolute;inset:0 0 0 auto;width:65%;height:100%;object-fit:contain;object-position:center;z-index:-2
+}
+html:not([data-material=glass]) .glassFeature::before{
+ content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,var(--panel) 33%,color-mix(in srgb,var(--panel) 91%,transparent) 45%,transparent 82%)
+}
+html:not([data-material=glass]) .glassFeatureCopy{max-width:64%;padding:clamp(16px,3vw,36px);color:var(--text)}
+html:not([data-material=glass]) .glassFeatureCopy h2{margin:6px 0;font-size:clamp(31px,3.5vw,52px);line-height:1.08;overflow-wrap:anywhere}
+.featureFacts{margin:4px 0 12px}.featureActions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+html:not([data-material=glass]) .glassFeatureAction{background:var(--accent);color:var(--on-accent);border-color:transparent}
+html:not([data-material=glass]) #libraryPage .movieCard{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+html:not([data-material=glass]) #libraryPage .movieCard .picture{border-radius:0}
+html:not([data-material=glass]) #libraryPage .movieCard .info{padding:7px 9px 10px}
+#detail .filmPoster #coverPreview{max-height:none!important}
+@media(max-width:750px){
+ html:not([data-material=glass]) #libraryPage #grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ html:not([data-material=glass]) .glassFeature:not([hidden]){min-height:199px;margin-bottom:10px}
+ html:not([data-material=glass]) .glassFeature>img{width:55%}
+ html:not([data-material=glass]) .glassFeatureCopy{max-width:76%}
+ html:not([data-material=glass]) .glassFeature::before{background:linear-gradient(90deg,var(--panel) 33%,color-mix(in srgb,var(--panel) 84%,transparent) 54%,transparent 95%)}
+ .featureActions button{min-height:40px}
+}
+
+/* Keep search, the current filter scope and its actions on the same shelf. */
+.libraryShelfTools{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin:10px 0 16px;min-width:0}
+#libraryPage .libraryShelfTools .libraryHeader{flex:1 1 auto;gap:6px;margin:0}
+#libraryPage .libraryShelfTools .atlasFilters{margin:0}
+html:not([data-material=glass]) #libraryPage .libraryShelfTools .atlasSearch{position:static;transform:none;flex:1 1 175px;width:auto;max-width:360px;margin:0;border-radius:8px;background:var(--panel)}
+#libraryPage .movieCard .info{display:flex;flex-direction:column}
+#libraryPage .movieCard .info>b{order:-1}
+#libraryPage .movieCard .info .movieMeta:not(:has(span:not(:empty))){display:none}
+@media(max-width:750px){
+ .libraryShelfTools{gap:6px;margin:8px 0 12px}
+ html:not([data-material=glass]) #libraryPage .libraryShelfTools .atlasSearch{flex:1 1 100px;min-width:90px}
+ html:not([data-material=glass]) #libraryPage .libraryShelfTools .atlasFilters{flex:1 0 100%}
+}
+
+html:not([data-material=glass]) #managerView :is(.managerHeader,.managerBody,.diskScope,.settingsSection){background:var(--classic-panel);color:var(--classic-ink);box-shadow:none}
+html:not([data-material=glass]) #managerView .managerBody{border:1px solid var(--classic-rule);border-radius:12px}
+html:not([data-material=glass]) .dialogChrome{background:var(--classic-panel);color:var(--classic-ink)}
+html:not([data-material=glass]) #libraryPage .atlasFilters button:not(.officialGlass *)[aria-pressed=true]{background:var(--classic-soft);color:var(--classic-accent)}
+@media(max-width:750px){html:not([data-material=glass]) #actorsGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}}
+
+@media(min-width:751px){
+ html:not([data-material=glass]) #detail .filmHero:has(#coverPreview:not([style*="display: none"])){
+  grid-template-columns:minmax(0,1fr) minmax(220px,.95fr);grid-template-areas:'summary art' 'facts art';
+  align-items:center;gap:12px 22px;padding:18px;background:var(--classic-panel);border:1px solid var(--classic-rule);border-radius:14px
+ }
+ html:not([data-material=glass]) #detail .filmHero .filmPoster{aspect-ratio:1.32;max-height:340px}
+ html:not([data-material=glass]) #detail .filmHero .atlasFacts{background:transparent;border:0;padding:0}
+}
+
+.glassReturnLabel,.glassVersionHeading,.glassSeriesLine,.glassSynopsis{display:none}
+html:not([data-material=glass]) .glassSinglePart{display:none}
+.glassVersionChoices{display:none}
+
+html:not([data-material=glass]) .glassFeature>img{z-index:0;width:50%;object-fit:contain;object-position:right center}
+html:not([data-material=glass]) .glassFeatureCopy{position:relative;max-width:50%}
+#libraryPage .movieCard .picture>img{object-fit:contain;background:var(--panel)}
+
+/* Keep the shell actions reachable while the document scrolls. */
+body>.atlasBar{position:sticky;top:0;z-index:36;padding-top:max(8px,env(safe-area-inset-top))}
+#detail[data-workspace][open]{z-index:70}
+body:has(>#detail[data-workspace][open]){overflow:hidden}

@@ -2,6 +2,7 @@
 import argparse
 import ast
 import hashlib
+import json
 import re
 import shutil
 import subprocess
@@ -20,7 +21,7 @@ def git(*args):
 def check():
     paths = [Path(p) for p in git('ls-files', '-z').decode('utf-8').split('\0') if p]
     version = (ROOT / 'VERSION').read_text('utf-8-sig').strip()
-    if not re.fullmatch(r'\d+\.\d+\.\d+(?:-[a-z]+\.\d+)?', version):
+    if not re.fullmatch(r'\d+\.\d+\.\d+(?:-[a-z]+\.\d+(?:\.\d+)?)?', version):
         raise ValueError('Invalid VERSION')
     if not shutil.which('node'):
         raise ValueError('Release validation requires Node.js for JavaScript syntax checks')
@@ -54,7 +55,7 @@ def check():
     web = ROOT / 'web'
     html = (web / 'index.html').read_text('utf-8')
     with tempfile.TemporaryDirectory() as tmp:
-        for index, script in enumerate(re.findall(r'<script(?:\s[^>]*)?>(.*?)</script>', html, re.S)):
+        for index, script in enumerate(re.findall(r'<script(?:\s[^>]*)?>(.*?)</script>', html, re.DOTALL)):
             path = Path(tmp) / f'inline-{index}.js'
             path.write_text(script, encoding='utf-8')
             subprocess.run(['node', '--check', str(path)], check=True)
@@ -83,7 +84,32 @@ def check():
     return version
 
 
-def build(output):
+def write_windows(package, name, windows, frontend_bundle=None):
+    """Build from the selected source archive. Never pick up an ambient dist directory."""
+    installer = f'{name}/windows/Install-Velvet.cmd'
+    if installer not in package.namelist():
+        raise ValueError('Windows setup missing from source archive')
+    if any(p.casefold().startswith(f'{name}/web/candidate/'.casefold()) or
+           p.casefold() == f'{name}/windows/frontend.json'.casefold() for p in package.namelist()):
+        raise ValueError('Source archive already contains a staged frontend')
+    if frontend_bundle is not None:
+        if __package__:
+            from .frontend_bundle import read_bundle
+        else:
+            from frontend_bundle import read_bundle
+        manifest, files = read_bundle(frontend_bundle)
+    with zipfile.ZipFile(windows, 'w', compression=zipfile.ZIP_DEFLATED) as delivery:
+        delivery.writestr('Install-Velvet.cmd', package.read(installer))
+        for item in package.infolist():
+            if not item.is_dir():
+                delivery.writestr('payload/' + item.filename.removeprefix(name + '/'), package.read(item))
+        if frontend_bundle is not None:
+            delivery.writestr('payload/windows/frontend.json', json.dumps(manifest))
+            for path, data in files.items():
+                delivery.writestr('payload/web/candidate/' + path, data)
+
+
+def build(output, frontend_bundle=None):
     version = check()
     if git('status', '--porcelain').strip():
         raise ValueError('Commit all public changes before packaging')
@@ -99,14 +125,7 @@ def build(output):
             raise ValueError('Corrupt source archive')
         if package.read(f'{name}/VERSION').decode('utf-8-sig').strip() != version:
             raise ValueError('Archive version mismatch')
-        installer = f'{name}/windows/Install-Velvet.cmd'
-        if installer not in package.namelist():
-            raise ValueError('Windows setup missing from source archive')
-        with zipfile.ZipFile(windows, 'w', compression=zipfile.ZIP_DEFLATED) as delivery:
-            delivery.writestr('Install-Velvet.cmd', package.read(installer))
-            for item in package.infolist():
-                if not item.is_dir():
-                    delivery.writestr('payload/' + item.filename.removeprefix(name + '/'), package.read(item))
+        write_windows(package, name, windows, frontend_bundle)
     with zipfile.ZipFile(windows) as delivery:
         if delivery.testzip() is not None:
             raise ValueError('Corrupt Windows delivery archive')
@@ -119,8 +138,9 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true', help='Validate tracked working files only')
     parser.add_argument('--output', type=Path, default=ROOT / 'dist')
+    parser.add_argument('--frontend-bundle', type=Path, help='Embed this verified offline UI in Windows only')
     args = parser.parse_args()
     try:
-        check() if args.check else build(args.output)
-    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+        check() if args.check else build(args.output, args.frontend_bundle)
+    except (ValueError, OSError, subprocess.CalledProcessError, zipfile.BadZipFile) as error:
         parser.exit(1, f'Release validation failed: {error}\n')

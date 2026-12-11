@@ -114,6 +114,8 @@ class OrganizationService:
                 assets[entry['source']]=asset;return asset
             roots=sorted(set(contexts.values()),key=str);target_root=roots[0] if operation=='keep' else row['target']
             options={'source_roots':roots,'target_roots':roots if operation=='keep' else [target_root]} if payload.get('source_devices') else {}
+            if payload.get('excluded_target_subtree'):
+                options['excluded_target_subtree']=payload['excluded_target_subtree']
             draft=self.jobs.prepare(entries,roots[0],target_root,register=register,retained=list({item['source']:item for item in retained}.values()),**options)
             with self.db() as c:c.execute('INSERT OR IGNORE INTO organization_draft_origins VALUES(?,?)',(draft['id'],plan_id))
             return draft
@@ -238,12 +240,14 @@ class OrganizationService:
     def before_restore(self):
         with self.db() as c:require_reconciled_files(c)
 
-    def preview(self,plan_id,offset=0,limit=50):
+    def preview(self,plan_id,offset=0,limit=50,status=""):
         with self.db() as c:row=c.execute('SELECT * FROM organization_plans WHERE id=?',(plan_id,)).fetchone()
         if not row:raise ValueError('整理预览不存在')
         payload=json.loads(row['payload']);entries=payload['entries'];offset=max(0,int(offset));limit=min(100,max(1,int(limit)))
-        return {'id':row['id'],'digest':payload['digest'],'device_id':row['device_id'],'target':row['target'],'source_root':payload['source_root'],
-                'items':[dict(entry,index=index,conflict_messages=[LABELS.get(code,code) for code in entry.get('conflicts',[])]) for index,entry in enumerate(entries[offset:offset+limit],offset)],'total':len(entries),'offset':offset,'limit':limit,'bytes':payload['bytes'],'space':payload.get('space',{}),'operation':payload.get('requested_operation','copy')}
+        if status not in ('','conflicts'):raise ValueError('未知预览范围')
+        indices=[i for i,e in enumerate(entries) if e.get('conflicts')] if status else range(len(entries))
+        return {'id':row['id'],'digest':payload['digest'],'device_id':row['device_id'],'target':row['target'],'source_root':payload['source_root'],'matched':len(indices),
+                'items':[dict(entries[i],index=i,conflict_messages=[LABELS.get(code,code) for code in entries[i].get('conflicts',[])]) for i in indices[offset:offset+limit]],'total':len(entries),'offset':offset,'limit':limit,'bytes':payload['bytes'],'space':payload.get('space',{}),'operation':payload.get('requested_operation','copy')}
 
     def selected(self,plan_id,scope):
         if isinstance(scope,list):return scope
@@ -325,16 +329,39 @@ class OrganizationService:
                 'retained':payload.get('retained',[])[max(0,int(retained_offset)):max(0,int(retained_offset))+limit],'retained_total':len(payload.get('retained',[])),'retained_offset':max(0,int(retained_offset)),'operation':entries[0]['operation'],'inverse_of':inverse['original_job_id'] if inverse else None,
                 'preflight':payload.get('preflight'),'media_count':sum(entry.get('role')!='companion' for entry in entries),'resource_count':sum(entry.get('role')=='companion' for entry in entries)}
 
-    def listing(self,offset=0,limit=25,scope='all'):
+    def listing(self,offset=0,limit=25,scope='all',operation='',source=''):
         offset=max(0,int(offset));limit=min(100,max(1,int(limit)))
         filters={'all':'','active':" WHERE state IN ('queued','running')",
                  'recovery':" WHERE state IN ('waiting','partial','interrupted','failed')",
                  'history':" WHERE state IN ('done','cancelled')"}
         if scope not in filters:raise ValueError('未知的整理任务范围')
         where=filters[scope]
+        args=[]
+        if operation:
+            where+=(' AND ' if where else ' WHERE ')+"""json_extract(payload,'$.entries[0].operation')=?"""
+            args.append(operation)
+        if source:
+            where+=(' AND ' if where else ' WHERE ')+"""EXISTS (
+                SELECT 1 FROM json_each(organization_jobs.payload,'$.entries') e
+                WHERE instr(lower(json_extract(e.value,'$.source')),lower(?))>0)"""
+            args.append(source)
         with self.db() as c:
-            total=c.execute('SELECT COUNT(*) FROM organization_jobs'+where).fetchone()[0]
-            rows=[dict(r) for r in c.execute("WITH page AS (SELECT id,state,created,updated FROM organization_jobs"+where+" ORDER BY created DESC,id DESC LIMIT ? OFFSET ?) SELECT p.*,COUNT(s.ordinal) AS total,COALESCE(SUM(s.state='done'),0) AS processed,COALESCE(SUM(json_type(s.details,'$.skip')='object'),0) AS skipped FROM page p LEFT JOIN organization_steps s ON s.job_id=p.id GROUP BY p.id ORDER BY p.created DESC,p.id DESC",(limit,offset))]
+            total=c.execute('SELECT COUNT(*) FROM organization_jobs'+where,args).fetchone()[0]
+            rows=[dict(r) for r in c.execute("""
+                WITH page AS (SELECT id,state,created,updated FROM organization_jobs"""+where+"""
+                    ORDER BY created DESC,id DESC LIMIT ? OFFSET ?),
+                counts AS (SELECT s.job_id,COUNT(*) AS total,SUM(s.state='done') AS processed,
+                           SUM(json_type(s.details,'$.skip') IS 'object') AS skipped
+                           FROM page p JOIN organization_steps s ON s.job_id=p.id GROUP BY s.job_id)
+                SELECT p.*,COALESCE(n.total,0) AS total,COALESCE(n.processed,0) AS processed,
+                       COALESCE(n.skipped,0) AS skipped,COALESCE(c.pause_requested,0) AS paused,
+                       json_extract(j.payload,'$.entries[0].operation') AS operation,
+                       COALESCE(json_extract(j.payload,'$.entries[0].source_root'),json_extract(j.payload,'$.source_root')) AS source_root,
+                       COALESCE(json_extract(j.payload,'$.entries[0].target_root'),json_extract(j.payload,'$.target_root')) AS target_root,
+                       COALESCE(json_array_length(j.payload,'$.source_roots'),1) AS source_count
+                FROM page p JOIN organization_jobs j ON j.id=p.id
+                LEFT JOIN counts n ON n.job_id=p.id LEFT JOIN organization_control c ON c.job_id=p.id
+                ORDER BY p.created DESC,p.id DESC""",[*args,limit,offset])]
         return {'items':rows,'total':total,'offset':offset,'limit':limit,'scope':scope}
 
     def recovery_options(self,job_id):

@@ -89,7 +89,7 @@ const tags=new Set();let rendered=0;
 const context={detail:{open:true,close(){this.open=false;closed++},addEventListener(name,fn){events[name]=fn}},selected:{id:1},activeTags:tags,render:()=>rendered++,page:9,pushViewState(){},
  $:id=>nodes[id],hasFileReviewChanges:()=>reviewDirty,discardFileReviewDraft:()=>reviewDirty=false,confirm:()=>true,api:async()=>({}),allowManagementLeave:()=>{asked++;return new Promise(resolve=>decide=resolve)},saveProgress:()=>progress++,refresh:()=>refreshed++,saveViewState:()=>saved++,openActor:name=>actor=name};
 const film=fs.readFileSync(require('node:path').join(require('node:path').dirname(SOURCE),'film_detail.js'),'utf8');
-Object.assign(context,{captureView:()=>({}),document:{querySelector:()=>null},history:{replaceState(){},pushState(){}},location:{href:''},persistViewState(){},setMode(){},resetFilters(){},actorAliases:{},renderActorProfile(){actor=context.currentActor},loadActors(){},window:{scrollTo(){}}});
+Object.assign(context,{detailBody:{scrollTop:0},editor:{open:false},credits:{querySelector:()=>null},captureView:()=>({}),document:{querySelector:()=>null},history:{replaceState(){},pushState(){}},location:{href:''},persistViewState(){},setMode(){},resetFilters(){},actorAliases:{},renderActorProfile(){actor=context.currentActor},loadActors(){},window:{scrollTo(){}}});
 vm.createContext(context);vm.runInContext(handlers[1],context);
 vm.runInContext(film.slice(film.indexOf('async function openRelatedFilms('),film.indexOf('async function returnToSourceFilm(')),context);
 (async()=>{

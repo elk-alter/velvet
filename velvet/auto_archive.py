@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .archive_policy import archive_roots, is_archive_path
 from .organization_preflight import LABELS, no_links
-from .storage_inventory import root_file_id, volume_identity, destination_key
+from .storage_inventory import root_file_id, volume_identity, volume_details, destination_key
 from .library_governance import names, display_tags
 from .resource_leases import ResourceBusy
 from . import archive_budget as budget
@@ -107,8 +107,8 @@ class AutoArchive:
             raise ValueError('请选择现有目标目录和命名模板')
         target = no_links(target)
         source = no_links(self.inventory.device(device)['root'])
-        if target.is_relative_to(source) or source.is_relative_to(target):
-            raise ValueError('来源和目标必须是两个独立目录')
+        if source.is_relative_to(target) or (target.is_relative_to(source) and not options.get('fit')):
+            raise ValueError('请选择两个并列目录。同盘整理时，请从来源列表选择具体文件夹，再选盘内另一个目录作为目标')
         if (is_archive_path(target, archive_roots(self.db)) or target.is_relative_to(self.data)
                 or self.data.is_relative_to(target)):
             raise ValueError('请选择独立的归档媒体目录')
@@ -127,6 +127,7 @@ class AutoArchive:
         proofs = [proof(source), proof(target)]
         plan = self.inventory.plan(device,str(target),layout,operation,persist=False,archive_options=options,cancel=cancel)
         plan['options']=options
+        if target.is_relative_to(source):plan['excluded_target_subtree']=str(target)
         policies=self.libraries.policies()
         for entry in plan['entries']:
             for field,label in [('source','来源'),('destination','目标')]:
@@ -159,6 +160,22 @@ class AutoArchive:
                 e['conflicts'].append('目标附件已存在')
         return plan, proofs
 
+    def source_choices(self):
+        """Include existing library roots and immediate indexed folders on whole-volume libraries."""
+        policies=self.libraries.policies()
+        roots={Path(p['path']) for p in policies}
+        volumes={root for root in roots if root==Path(root.anchor)}
+        choices=set(roots)
+        if volumes:
+            excluded=[Path(p) for p in self.libraries.exclusions()]
+            with self.db() as c:
+                for (value,) in c.execute('SELECT path FROM videos WHERE missing=0'):
+                    path=Path(value)
+                    if Path(path.anchor) in volumes and len(path.parts)>2:
+                        child=Path(path.anchor)/path.parts[1]
+                        if not any(child.is_relative_to(p) for p in excluded):choices.add(child)
+        return [str(p) for p in sorted(choices,key=lambda p:str(p).casefold())]
+
     def _summary(self, plan, proofs):
         items, evidence = [], []
         eligible = video = companions = metadata = images = largest = review = 0
@@ -184,7 +201,9 @@ class AutoArchive:
                 entry['sidecar_bytes']=nfo+art
             elif state=='review':
                 review += 1
-            items.append(dict(relative=key[0], destination=entry['destination'],state=state, job=known.get(key,('',None))[0], job_state=known.get(key,('',None))[1],
+            items.append(dict(relative=key[0],size=entry['size'],height=entry['source_metadata'].get('height'),
+                              group=stamp(destination_key(Path(entry['destination']).with_suffix(''))),
+                              destination=entry['destination'],state=state, job=known.get(key,('',None))[0], job_state=known.get(key,('',None))[1],
                               photos=[{'name':r['name'],'destination':str(companion_destination(entry['source'],entry['destination'],r['name'],'photo'))}
                                       for r in entry['companions'] if r.get('kind')=='photo' and not r.get('shared')],
                               retained=[r['name'] for r in entry['companions'] if r.get('shared')],
@@ -195,7 +214,36 @@ class AutoArchive:
         required=video+companions+metadata+images
         reserve=max(100*1024**2,required//20,largest,prior_reserve,plan['options']['reserve'])
         space=budget.estimate(budget.free_bytes(plan['target']),video,companions,metadata,images,outstanding,reserve)
-        return dict(eligible=eligible,review=review,bytes=required,space=space,total=len(items),
+        batch=None
+        if plan['options'].get('fit'):
+            batch=budget.fit_batch(plan['entries'],items,space,plan['options']['reserve'],prior_reserve)
+        same_volume=proofs[0][0]==proofs[1][0]
+        moving=same_volume and volume_details(plan['target'])['filesystem'].upper()!='EXFAT'
+        count=0
+        for item in items:
+            selected=item['state']=='ready' and (batch is None or (count<8 if moving else item.get('in_batch')))
+            if selected:
+                item['in_migration']=True
+                count+=1
+        migration=dict(count=count,same_volume=same_volume,source_volume=proofs[0][0],target_volume=proofs[1][0],
+                       source_root=plan['source_root'],target_root=plan['target'],operation='move' if moving else 'copy')
+        totals={k:0 for k in ('ready','review','archived','working')}
+        reasons={}
+        for item,entry in zip(items,plan['entries']):
+            totals[item['display_state']]+=1
+            if item['state']=='ready':
+                sizes=[r.get('size',0) for r in entry['companions'] if not r.get('shared') and r.get('available',True)]
+                write=entry['size']+sum(sizes)+entry['sidecar_bytes']
+                margin=max(100*1024**2,plan['options']['reserve'],prior_reserve,write//20,entry['size'],*sizes)
+                if space['free'] is not None and write+margin>space['free']-outstanding:
+                    item['category']='复制空间不足'
+                    reasons['复制空间不足']=reasons.get('复制空间不足',0)+1
+            if item['state']=='review':
+                reason=item['reason']
+                category=next((label for terms,label in ((('空间','容量'),'空间或容量待核对'),(('重名','冲突','多个候选','同名'),'命名冲突'),(('演员',),'缺演员'),(('番号','编号'),'缺编号或片名年份'),(('片名','上映年份'),'作品资料'),(('剧集','分段'),'分集关系')) if any(term in reason for term in terms)),'其他待核对')
+                item['category']=category
+                reasons[category]=reasons.get(category,0)+1
+        return dict(totals=totals,reasons=reasons,eligible=eligible,review=review,bytes=required,space=space,batch=batch,migration=migration,total=len(items),
                     items=items,digest=stamp([plan['device_id'],plan['target'],plan['layout'],plan['options'],proofs,evidence]))
 
     @staticmethod
@@ -210,12 +258,13 @@ class AutoArchive:
         return self._summary(plan,proofs)
 
     def enable(self, device, target, layout, digest, options=None):
+        if options and (options.get('deferred') or 'only' in options):raise ValueError('本批暂缓仅适用于迁移，请清除选择再创建复制规则')
         with self.lock:
             plan,proofs = self._plan(device,target,layout,options)
             summary = self._summary(plan,proofs)
             if digest != summary['digest']:
                 raise ValueError('归档范围已变化，请重新预览')
-            budget.require_space(summary['space'])
+            budget.require_batch(summary)
             if not self.libraries.owner(plan['target'],self.libraries.policies()):
                 self.libraries.save({'path':plan['target'],'automation':'off'})
             with self.db() as c:
@@ -315,11 +364,12 @@ class AutoArchive:
         summary=self._summary(plan,proofs)
         with self.db() as c:
             c.execute("UPDATE auto_archive_rules SET message='',summary=? WHERE device=? AND enabled=1",(self.saved_summary(summary),device))
-        budget.require_space(summary['space'])
+        budget.require_batch(summary)
         submitted=0
         for entry,decision in zip(plan['entries'],summary['items']):
             if cancel():return
             if decision['state']=='review' or decision['job']:continue
+            if decision['state']=='ready' and summary['batch'] and not decision.get('in_batch'):continue
             key=(device,entry['relative'],target,entry['size'],entry['mtime_ns'])
             if decision['state']=='ready':existing=None
             else:

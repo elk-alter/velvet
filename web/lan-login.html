@@ -1,8 +1,18 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-login-ui>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>登录 Velvet</title>
+<script>
+try{
+ const root=document.documentElement,mode=localStorage.getItem('velvet-theme');
+ if(mode==='light'||mode==='dark')root.dataset.theme=mode;
+ if(localStorage.getItem('velvet-appearance')==='glass'){
+  root.dataset.material='glass';
+  if(localStorage.getItem('velvet-reduce-transparency')==='on')root.setAttribute('data-opaque-glass','');
+ }
+}catch{}
+</script>
 <style>
   :root { color-scheme: light dark; font: 16px system-ui, sans-serif; }
   body { display: grid; min-height: 100vh; align-items: center; margin: 0; }
@@ -15,13 +25,23 @@
   .remember { display: flex; align-items: center; gap: .6rem; }
   .remember input { width: 1.15rem; height: 1.15rem; margin: 0; }
   :focus-visible { outline: 2px solid #8369d1; outline-offset: 3px; }
+  body{background:#f9f9f8;color:#222224}main{box-sizing:border-box;padding:clamp(18px,5vw,32px);background:white;border:1px solid #dededb;border-radius:16px;max-width:100%}
+  h1::before{content:'V';display:block;width:38px;border-radius:9px;background:#d7c6e3;color:#362740;text-align:center;font:600 28px/38px Georgia,serif;margin-bottom:16px}
+  input{background:transparent;border:1px solid #99999c;color:inherit}button{background:#272729;color:white}
+  @media(prefers-color-scheme:dark){body{background:#0c0c0d;color:#f3f3f2}main{background:#181819;border-color:#38383b}button{background:#eeedef;color:#161618}}
+  html[data-theme=light]{color-scheme:light}html[data-theme=dark]{color-scheme:dark}
+  html[data-theme=light] body{background:#f9f9f8;color:#222224}html[data-theme=light] main{background:white;border-color:#dededb}
+  html[data-theme=dark] body{background:#0c0c0d;color:#f3f3f2}html[data-theme=dark] main{background:#181819;border-color:#38383b}
+  html[data-material=glass] main{box-shadow:inset 0 1px 0 #ffffff65,0 12px 40px #4853721a}
+  @media(prefers-reduced-transparency:no-preference){html[data-material=glass]:not([data-opaque-glass]) main{background:color-mix(in srgb,Canvas 91%,#b7b9d9);border-radius:20px}}
 </style>
+<script src="/login-ui/appearance.js" defer></script>
 <body>
 <main>
   <h1>登录 Velvet</h1>
   <p>使用主机为你设置的账号。</p>
   {{feedback}}
-  <form method="post" action="/api/lan/session">
+  <form data-glass-skip method="post" action="/api/lan/session">
     <label for="username">账号</label>
     <input id="username" name="username" autocomplete="username" required maxlength="64">
     <label for="password">密码</label>

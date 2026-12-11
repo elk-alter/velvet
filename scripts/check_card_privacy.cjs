@@ -4,8 +4,9 @@ const assert=require('node:assert/strict');const {chromium}=require('playwright'
  await p.goto('http://127.0.0.1:'+process.env.VELVET_TEST_PORT);
  await p.locator('#q').fill('Input Demo');
  await p.waitForFunction(()=>document.querySelector('#topPagination small')?.textContent.includes('/ 54'));
- await p.locator('#topPagination button[aria-label="下一页"]').press('Enter');
+ await p.locator('#bottomPagination button[aria-label="下一页"]').press('Enter');
  await p.waitForFunction(()=>document.querySelector('#topPagination [aria-current]')?.textContent==='2'&&document.querySelectorAll('#grid .movieCard').length===6);
+ await p.locator('#viewMenu > summary').click();
  await p.getByRole('button',{name:'选择视频',exact:true}).click();
  const cards=p.locator('#grid .movieCard');
  await cards.nth(0).getByRole('checkbox').check();
@@ -20,7 +21,9 @@ const assert=require('node:assert/strict');const {chromium}=require('playwright'
  await first.locator('.movieCardOpen').focus();await p.keyboard.press('Enter');await p.locator('#detail[open]').waitFor();await p.keyboard.press('Escape');
  await p.waitForFunction(()=>document.activeElement.matches('.movieCardOpen'));
  const focus=[await hit()];await p.keyboard.press('Shift+Tab');focus.push(await hit());await p.keyboard.press('Tab');focus.push(await hit());
- const option=p.locator('#privacyTextOption');await option.locator('xpath=ancestor::details').locator('summary').click();await option.check();
+ await p.locator('#viewMenu > summary').click();
+ await p.locator('.savedFilterPanel > summary').click();await p.locator('#privacyTextOption').check();
+ await p.keyboard.press('Escape');
  const toggle=p.locator('.privacyToggle:visible').first();await toggle.click();
  const after={bar:await bar.ariaSnapshot(),card:await first.ariaSnapshot(),tip:await first.locator('.info b').getAttribute('title')};
  assert.equal(await first.getByRole('button',{name:'打开视频',exact:true}).count(),1);

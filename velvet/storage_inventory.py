@@ -22,10 +22,29 @@ SKIP = {'$recycle.bin', 'system volume information', '.git', '.venv', 'node_modu
 class DeviceChangedError(ValueError):pass
 class DirectoryChangedError(DeviceChangedError):pass
 
+def apple_double(path):
+    """Finder metadata can retain a video extension even after its filename has been changed."""
+    try:
+        info=path.lstat()
+        if (not stat.S_ISREG(info.st_mode) or getattr(info,'st_file_attributes',0)&1024
+                or (info.st_size>1024**2 and not path.name.startswith('._'))):return False
+        with path.open('rb') as probe:
+            return probe.read(8) in (b'\x00\x05\x16\x07\x00\x01\x00\x00',b'\x00\x05\x16\x07\x00\x02\x00\x00')
+    except OSError:
+        return False
+
+
 def root_file_id(root):
     info=Path(root).stat()
     if not stat.S_ISDIR(info.st_mode):raise ValueError('盘点位置不是目录')
-    return str(info.st_ino) if info.st_ino else ''
+    if info.st_ino:return str(info.st_ino)
+    path=Path(root)
+    if os.name=='nt' and path.is_absolute() and path==Path(path.anchor):
+        guid,stable=volume_identity(path)
+        serial=ctypes.c_ulong()
+        if stable and ctypes.windll.kernel32.GetVolumeInformationW(str(path),None,0,ctypes.byref(serial),None,None,None,0):
+            return f'volume-root:{guid}:{serial.value:08x}'
+    return ''
 
 
 def volume_identity(root):
@@ -354,6 +373,7 @@ class StorageInventory:
                     except OSError:
                         failed += 1
                 directories[:] = safe_dirs
+                names=[n for n in names if not (Path(n).suffix.lower() in EXTENSIONS and allowed(base/n) and apple_double(base/n))]
                 resources = discover(base,names,EXTENSIONS,allowed,hashing,cancel,directories=safe_dirs)
                 for name in names:
                     if cancel():
@@ -434,12 +454,22 @@ class StorageInventory:
         try:self.verify_root(device);root_matches=True
         except (ValueError,OSError):root_matches=False
         target = source if keeping else no_links(raw_target)
-        if operation=='copy' and (source.is_relative_to(target) or target.is_relative_to(source)):
+        nested_archive=bool(archive_options and archive_options.get('fit') and target!=source and target.is_relative_to(source))
+        if operation=='copy' and (source.is_relative_to(target) or (target.is_relative_to(source) and not nested_archive)):
             raise ValueError('目标必须与源目录相互独立')
         with self.db() as c:
             latest = c.execute("SELECT * FROM inventory_snapshots WHERE device_id=? AND state IN ('done','partial')"+(' AND id=?' if snapshot_id else '')+' ORDER BY created DESC LIMIT 1', (device_id,snapshot_id) if snapshot_id else (device_id,)).fetchone()
             if not latest:raise ValueError('先完成一次盘点')
             rows = [dict(r) for r in c.execute('SELECT * FROM inventory_files WHERE device_id=? AND snapshot=? ORDER BY relative_path', (device_id, latest['id']))]
+            if archive_options and 'only' in archive_options:
+                only=set(archive_options['only'])
+                rows=[row for row in rows if row['relative_path'] in only]
+            if archive_options and archive_options.get('deferred'):
+                deferred=set(archive_options['deferred'])
+                rows=[row for row in rows if row['relative_path'] not in deferred]
+            if nested_archive:
+                excluded_target=target.relative_to(source)
+                rows=[r for r in rows if not Path(r['relative_path']).is_relative_to(excluded_target)]
             if archive_options and archive_options['directory']:
                 scope=Path(archive_options['directory'])
                 rows=[r for r in rows if Path(r['relative_path']).is_relative_to(scope)]
@@ -498,6 +528,8 @@ class StorageInventory:
                 if any(Path(entry['source']).is_relative_to(p) for p in excluded_roots):
                     entry['conflicts'].append('来源目录已排除')
                 for resource in entry['companions']:
+                    if nested_archive and (Path(entry['source']).parent/resource['name']).is_relative_to(target):
+                        resource.update(shared=True,reason='inside_archive_target')
                     if not resource.get('shared') and not resource.get('available',True):
                         entry['conflicts'].append('附件无法读取，请重新盘点')
                     if Path(resource['name']).suffix.lower()=='.nfo':

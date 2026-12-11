@@ -30,7 +30,15 @@ function image(url, description) {
   return item;
 }
 
+function updateViewerBackdrop(){
+ const hero=element('viewerBackdrop'),url=hero.dataset.url;
+ const visible=url&&!state.privacy&&!element('detail').hidden&&document.documentElement.dataset.material==='glass';
+ hero.hidden=!visible;
+ if(visible){if(hero.getAttribute('src')!==url)hero.src=url}else hero.removeAttribute('src');
+}
+new MutationObserver(updateViewerBackdrop).observe(document.documentElement,{attributes:true,attributeFilter:['data-material']});
 function addArtwork() {
+  updateViewerBackdrop();
   for (const poster of element('items').querySelectorAll('.poster')) {
     poster.querySelector('img')?.remove();
     if (!state.privacy) poster.append(image(poster.dataset.url, ''));
@@ -42,7 +50,9 @@ function addArtwork() {
 }
 
 function setPrivacy() {
+  if(state.privacy)FloatingPlayback.privacy();
   element('privacy').setAttribute('aria-pressed', String(state.privacy));
+  document.dispatchEvent(new Event('velvetprivacychange'));
   addArtwork();
 }
 
@@ -64,7 +74,9 @@ function card(row) {
   return button;
 }
 
+const viewerStage=FloatingPlayback.stage(element('player'),()=>{playbackCleanup();element('play-methods').querySelector('button')?.focus()});
 function playbackCleanup() {
+  viewerStage.hide();
   state.player?.abort();
   const video = element('player').querySelector('video');
   if (video) {
@@ -80,7 +92,7 @@ function playbackCleanup() {
 function returnToCatalog() {
   state.request?.abort();
   playbackCleanup();
-  element('detail').hidden = true;
+  element('detail').hidden = true;delete element('viewerBackdrop').dataset.url;updateViewerBackdrop();
   element('catalog').hidden = false;
   state.trigger?.focus();
 }
@@ -138,13 +150,14 @@ function selectPlayback(part) {
   const methods = element('play-methods');
   const browser = node('button', '浏览器播放');
   const phone = node('button', LANPlayer.isPico() ? 'VR 全屏播放' : '用手机播放器');
-  browser.type = phone.type = 'button';
+  browser.type = phone.type = 'button';browser.className='viewerPrimary';
   browser.disabled = phone.disabled = part.missing;
   browser.onclick = () => play(part);
   phone.onclick = () => {
     if (LANPlayer.isPico()) play(part, true);
     else {
       playbackCleanup();
+      viewerStage.show(element('detail-title').textContent,true);
       LANPlayer.prepare(element('player'), part.id, () => play(part, true));
     }
   };
@@ -172,6 +185,7 @@ async function openDetail(id) {
   element('play-methods').replaceChildren();
   const heading = element('detail-title');
   const notice = element('detail-status');
+  delete element('viewerBackdrop').dataset.url;updateViewerBackdrop();
   heading.textContent = '作品详情';
   notice.textContent = '正在加载…';
   window.scrollTo(0, 0);
@@ -180,6 +194,7 @@ async function openDetail(id) {
     const detail = await get('/api/viewer/detail/' + id, signal);
     if (signal.aborted) return;
     heading.textContent = detail.selected.title;
+    element('viewerBackdrop').dataset.url=detail.selected.poster;updateViewerBackdrop();
     notice.textContent = [detail.selected.code, detail.selected.resolution].filter(Boolean).join(' · ');
     for (const value of new Set([...detail.selected.actors, ...detail.selected.tags])) {
       const chip = node('button', value);
@@ -187,16 +202,21 @@ async function openDetail(id) {
       element('metadata').append(chip);
     }
     const choices = [];
+    const many=detail.versions.reduce((sum,v)=>sum+v.parts.length,0)>1;
+    const picker=node('details');picker.append(node('summary','选择播放文件'));
+    if(many)element('versions').append(picker);
     for (const [index, version] of detail.versions.entries()) {
       const group = node('div', '', 'chips');
-      element('versions').append(node('h2', detail.versions.length > 1 ? `版本 ${index + 1}` : '播放文件'), group);
+      if(many)picker.append(node('h2', detail.versions.length > 1 ? `版本 ${index + 1}` : '播放文件'),group);
+      else{group.hidden=true;element('versions').append(group)}
       for (const part of version.parts) {
         const label = [version.parts.length > 1 ? `第 ${part.part || group.children.length + 1} 段` : '选择此文件', part.resolution, part.missing ? '离线' : ''];
         const choice = node('button', label.filter(Boolean).join(' · '));
+        choice.dataset.fileId=String(part.id);
         choice.setAttribute('aria-pressed', String(part.id === detail.selected.id));
         choice.onclick = () => {
           for (const button of choices) button.setAttribute('aria-pressed', String(button === choice));
-          selectPlayback(part);
+          picker.querySelector('summary').textContent='播放文件 · '+choice.textContent;picker.open=false;selectPlayback(part);
         };
         choices.push(choice);
         group.append(choice);
@@ -208,7 +228,30 @@ async function openDetail(id) {
   }
 }
 
-async function play(part, fullscreen = false) {
+function viewerFloating(video,part,work){
+ const target=element('player');
+ async function openOrigin(){
+  history.pushState({work},'','#work-'+work);await openDetail(work);
+  const choice=element('versions').querySelector('[data-file-id="'+Number(part.id)+'"]');
+  if(history.state?.work!==work||!choice||choice.disabled)return false;
+  choice.click();return true;
+ }
+ FloatingPlayback.controls(video,target,()=>({
+  title:element('detail-title').textContent,tracks:[...video.querySelectorAll('track')].map(t=>t.cloneNode(true)),
+  leave:()=>{history.replaceState(null,'',location.pathname);returnToCatalog();return true},restoreReady:()=>true,openOrigin,discard:()=>video.remove(),
+  presentLive:()=>{
+   state.player=new AbortController();
+   video.addEventListener('error',()=>{playbackCleanup();viewerStage.show(element('detail-title').textContent);showRetry(target,'暂时无法读取视频',()=>play(part))},{once:true,signal:state.player.signal});
+   viewerStage.show(element('detail-title').textContent);
+   viewerFloating(video,part,work);
+  },
+  restore:async record=>{if(await openOrigin())await play(part,false,record)},
+  focus:()=>element('query').focus()
+ }));
+}
+async function play(part, fullscreen = false, resume = null) {
+  const floating=FloatingPlayback.stop();
+  if(!resume&&floating?.src==='/media/'+part.id)resume={...floating,playing:true};
   const target = element('player');
   const current = target.querySelector('video');
   if (fullscreen && current?.getAttribute('src') === '/media/' + part.id && !current.error && !current.ended) {
@@ -228,18 +271,24 @@ async function play(part, fullscreen = false) {
   const notice = node('p', '正在检查播放资源…');
   notice.setAttribute('role', 'status');
   target.replaceChildren(notice);
+  viewerStage.show([element('detail-title').textContent,part.resolution,part.part?'第 '+part.part+' 段':''].filter(Boolean).join(' · '),fullscreen);
   const retry = () => play(part, fullscreen);
   const unsupported = () => {
     playbackCleanup();
+    viewerStage.show(element('detail-title').textContent);
     target.textContent = LANPlayer.isPico() ? '头显浏览器无法解码此格式，请选择其他视频版本。' : '浏览器无法播放此格式，可以用手机播放器直接串流。';
   };
   video.addEventListener('error', () => {
     if (signal.aborted) return;
     if (video.error?.code === 3 || video.error?.code === 4) unsupported();
-    else { playbackCleanup(); showRetry(target, '暂时无法读取视频', retry); }
+    else { playbackCleanup(); viewerStage.show(element('detail-title').textContent);showRetry(target, '暂时无法读取视频', retry); }
   });
   function startVideo() {
     target.prepend(video);
+
+    if(resume)video.addEventListener('loadedmetadata',()=>FloatingPlayback.applyState(video,resume),{once:true});
+    const work=history.state?.work||part.id;
+    viewerFloating(video,part,work);
     video.src = '/media/' + part.id;
     video.play().catch(() => {});
   }
@@ -272,7 +321,7 @@ async function play(part, fullscreen = false) {
       }
     }).catch(() => {});
   } catch (error) {
-    if (!signal.aborted) { playbackCleanup(); showRetry(target, error.message, retry); }
+    if (!signal.aborted) { playbackCleanup(); viewerStage.show(element('detail-title').textContent);showRetry(target, error.message, retry); }
   }
 }
 

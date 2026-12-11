@@ -99,14 +99,14 @@ class MediaLibraries:
     def list(self):
         rows = self.policies()
         with self.db() as c:
-            videos = [dict(v) for v in c.execute('SELECT path,missing,amane_id,code,size FROM videos')]
+            videos = [dict(v) for v in c.execute('SELECT path,missing,amane_id,source,code,size FROM videos')]
         visible=self.filter_rows(videos)
         for row in rows:
             row['indexed_count']=sum(self.owner(v['path'],rows)==row['path'] for v in videos)
             members = [v for v in visible if self.owner(v['path'], rows) == row['path']]
             row.update(name=row['name'] or Path(row['path']).name or row['path'], online=Path(row['path']).is_dir(),
                        file_count=len(members), missing_count=sum(bool(v['missing']) for v in members),
-                       matched_count=sum(bool(v['amane_id']) for v in members), total_size=sum(v['size'] or 0 for v in members))
+                       matched_count=sum(v['source'] in ('amane','online','nfo') for v in members), total_size=sum(v['size'] or 0 for v in members))
         return rows
 
     @staticmethod
@@ -138,7 +138,9 @@ class MediaLibraries:
             if other != path and (path.is_relative_to(other) or other.is_relative_to(path)):
                 raise ValueError('媒体库目录不能相互包含，请使用现有媒体库的排除规则')
         with self.db() as c:
-            c.execute('INSERT OR IGNORE INTO folders(path) VALUES(?)', (str(path),))
+            inserted = c.execute('INSERT OR IGNORE INTO folders(path) VALUES(?)', (str(path),))
+            if data.get('create') is True and not inserted.rowcount:
+                raise ValueError('该目录已在媒体库中，请使用配置入口')
             c.execute('INSERT INTO library_settings(path,name,automation,exclude_patterns,min_size,settle_seconds) VALUES(?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET name=excluded.name,automation=excluded.automation,exclude_patterns=excluded.exclude_patterns,min_size=excluded.min_size,settle_seconds=excluded.settle_seconds',
                       (str(path), name.strip(), mode, json.dumps(patterns), size, settle))
         return str(path)
@@ -150,14 +152,15 @@ class MediaLibraries:
         if status not in ('all', 'matched', 'pending', 'missing', 'error') or offset < 0 or not 1 <= limit <= 100:
             raise ValueError('媒体库筛选或分页无效')
         with self.db() as c:
-            rows = [dict(row) for row in c.execute('SELECT id,path,title,code,amane_id,missing,error,size,width,height FROM videos ORDER BY id')]
+            rows = [dict(row) for row in c.execute('SELECT id,path,title,code,amane_id,source,missing,error,size,width,height FROM videos ORDER BY id')]
         members=[]
         for row in self.filter_rows(rows):
             if self.owner(row['path'], policies) != path:
                 continue
             if search.casefold() not in ((row['title'] or '')+' '+(row['code'] or '')).casefold():
                 continue
-            if status=='matched' and not row['amane_id'] or status=='pending' and (row['amane_id'] or row['missing']) or status=='missing' and not row['missing'] or status=='error' and not row['error']:
+            matched = row['source'] in ('amane','online','nfo')
+            if status=='matched' and not matched or status=='pending' and (matched or row['missing']) or status=='missing' and not row['missing'] or status=='error' and not row['error']:
                 continue
             members.append(row)
         policy=next(row for row in policies if row['path']==path)

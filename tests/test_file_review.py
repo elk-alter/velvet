@@ -41,6 +41,23 @@ class FileReviewTests(unittest.TestCase):
             videos = [dict(r) for r in c.execute('SELECT * FROM videos')]
         return self.review.snapshot(videos)
 
+    def test_page_scopes_before_paging_and_does_not_change_legacy_shape(self):
+        with self.db() as c:
+            c.execute("INSERT INTO videos SELECT 2,path||'.copy',size,mtime,2160,duration FROM videos WHERE id=1")
+            rows = [dict(row) for row in c.execute('SELECT * FROM videos ORDER BY id DESC')]
+        self.review.mark([2], flag='watermark')
+        page = self.review.page(rows, [], {'view':'open','limit':'1','offset':'1'})
+        self.assertEqual((page['total'], page['items'][0]['id']), (2, 2))
+        self.assertNotIn('files', page)
+        one = self.review.page(rows, [], {'view':'all','issue':'watermark','search':'COPY'})
+        self.assertEqual([r['id'] for r in one['items']], [2])
+        self.review.mark([2], decision='ignored')
+        self.assertEqual(self.review.page(rows, [], {'view':'open','id':'2'})['total'], 0)
+        self.assertEqual(self.review.page(rows, [], {'view':'ignored'})['items'][0]['id'], 2)
+        self.assertEqual(set(self.snapshot()['files']), {1, 2})
+        with self.assertRaises(ValueError):
+            self.review.page(rows, [], {'view':'bad'})
+
     def test_each_automatic_finding_has_an_independent_decision(self):
         self.review.mark([1],note='synthetic')
         findings=[

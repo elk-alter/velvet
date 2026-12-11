@@ -55,6 +55,7 @@ const serverBrowse=(()=>{
   stopPreviews();cancelMovieOpen();clearTimeout(timer);
   if(actorsView||window.managerNavigationState?.route)return;
   controller?.abort();++epoch;busy(true);
+  if(data&&JSON.stringify(criteria())!==scope)window.AtlasView?.update(null,false);
   const request=()=>load(false).catch(showError);
   if(immediate)request();
   else timer=setTimeout(request,80);
@@ -156,7 +157,7 @@ const serverBrowse=(()=>{
   if(data.items.length)$('grid').innerHTML=data.items.map(item=>item.kind==='collection'?collectionCard(item):videoCard(item,true)).join('');
   else drawEmptyGrid();
   if(typeof syncMovieCardTextPrivacy==='function'&&document.documentElement?.matches?.('.privacyMode.privacyText'))syncMovieCardTextPrivacy();
-  observeThumbnails();renderCriteria();
+  observeThumbnails();renderCriteria();window.AtlasView?.update(data.movies,criteriaLabels().length===0 && !collectionId());
   const summary=data.summary;$('stats').innerHTML=[[summary.movies,'部作品'],[summary.favorites,'个收藏'],(summary.bytes/1073741824).toFixed(1)+' GB',summary.unwatched].map((item,i)=>{const value=Array.isArray(item)?item[0]:item,label=Array.isArray(item)?item[1]:i===2?'总容量':'部尚未观看';return `<div class="stat"><b>${value}</b><small>${label}</small></div>`}).join('');
   $('clearFiltersButton').hidden=!activeTags.size&&[['q',''],['length','all'],['vrFilter',''],['censorFilter',''],['domesticFilter',''],['amateurFilter',''],['resolution','0'],['tag',''],['excludeTag',''],['actor',''],['studio',''],['scrapeState',''],['reviewFilter','']].every(([id,value])=>$(id).value===value);
   syncTagSelection();
@@ -196,7 +197,8 @@ const serverBrowse=(()=>{
   const entries=[...chosen.values()],movies=entries.reduce((n,item)=>n+(item.kind==='collection'?item.hit_count:1),0),bytes=entries.reduce((n,item)=>n+item.size,0);
   const pageCount=data?.items.filter(item=>chosen.has(item.key)).length||0,collections=entries.filter(item=>item.kind==='collection').length;
   $('chosenCount').textContent=movies;$('batchScrapeAction').hidden=!movies;bar.hidden=!entries.length;
-  bar.innerHTML=`<strong>本页已选 ${pageCount} · 跨页共选 ${entries.length} 张卡片 · ${movies} 部作品 · ${diskBytes(bytes)}</strong><button onclick="serverBrowse.clearSelection();serverBrowse.redraw()">清空选择</button>${collections?`<p class="muted">${collections} 个已选合集按当前条件包含命中的作品。</p>`:''}<details><summary>查看及移除已选条目</summary>${entries.map(item=>`<div class="row"><span>${esc(item.title)}</span><button data-key="${esc(item.key)}" onclick="serverBrowse.remove(this.dataset.key)">移除</button></div>`).join('')}</details>`;
+  const expanded=entries.length&&bar.querySelector('details')?.open;
+  bar.innerHTML=`<strong>本页已选 ${pageCount} · 跨页共选 ${entries.length} 张卡片 · ${movies} 部作品 · ${diskBytes(bytes)}</strong><button onclick="serverBrowse.clearSelection();serverBrowse.redraw()">清空选择</button>${collections?`<p class="muted">${collections} 个已选合集按当前条件包含命中的作品。</p>`:''}<details ${expanded?'open':''}><summary>查看及移除已选条目</summary>${entries.map(item=>`<div class="row"><span>${esc(item.title)}</span><button data-key="${esc(item.key)}" onclick="serverBrowse.remove(this.dataset.key)">移除</button></div>`).join('')}</details>`;
  }
  async function members(offset=0,limit=100){if(!chosen.size)throw Error('请先选择视频');return api('/api/library/selection',{snapshot,keys:[...chosen.keys()],offset,limit})}
  async function scrape(){
@@ -226,6 +228,8 @@ const serverBrowse=(()=>{
   cancelMovieOpen();
   window.MovieDetailView?.cancelPending();
   const request=movieRequest=new AbortController(), ticket=movieEpoch, navigation=window.MovieDetailView?.generation;
+  // A queued native close event belongs to the previous visit when this request started closed.
+  request.startedClosed=!detail.open;
   const card=typeof document.querySelector==='function'?document.querySelector(`#grid [data-video-id="${Number(id)}"]`):null;
   if(card){
    card.setAttribute('aria-busy','true');
@@ -248,6 +252,7 @@ const serverBrowse=(()=>{
     const onPage=card&&data?.items.some(item=>item.id===Number(id)&&item.kind==='movie');
     detailSequence=onPage?data.items.filter(item=>item.kind==='movie'):[];
     returnCardKey=onPage?card.dataset.cardKey:'';
+    if(onPage&&typeof rememberCinemaCard==='function')rememberCinemaCard(movie.id,card);
    }
    detailIndex=detailSequence.findIndex(item=>item.movie_key===movie.movie_key);
    show(movie.id??id,true);
@@ -292,6 +297,7 @@ const serverBrowse=(()=>{
   target?.focus({preventScroll:true});
  }
  detail.addEventListener('close',()=>{
+  if(detail.open||movieRequest?.startedClosed)return;
   // A native dialog may already have returned focus, and the user may have tabbed onward.
   const focus=document.activeElement;
   if(returnCardKey&&(!focus||focus===document.body||detail.contains(focus)))focusCard(returnCardKey);
@@ -307,7 +313,7 @@ const serverBrowse=(()=>{
   if(previous){applyView(previous);persistViewState(previous)}
   else{page=1;saveViewState();render()}
  }
- function renderCollectionHeader(){let header=$('pagedCollectionHeader');if(!header){header=document.createElement('section');header.id='pagedCollectionHeader';$('topPagination').before(header)}const info=data.collection_info;header.hidden=!collectionId();if(!collectionId())return;header.innerHTML=`<div class="facetHeader"><button onclick="serverBrowse.leaveCollection()">← 返回片库</button><h3>${esc(info?.title||'视频集')}</h3><span>当前命中 ${data.movies} / 全集 ${info?.total_count||0} 个条目</span><button onclick="resetFilters()">查看全集 · 清除筛选</button></div>`+collectionCoverOptions(info)}
+ function renderCollectionHeader(){let header=$('pagedCollectionHeader');if(!header){header=document.createElement('section');header.id='pagedCollectionHeader';$('topPagination').before(header)}const info=data.collection_info;header.hidden=!collectionId();if(!collectionId())return;header.innerHTML=`<div class="facetHeader"><button onclick="serverBrowse.leaveCollection()">← 返回片库</button><h3>${esc(info?.title||'视频集')}</h3><span>当前命中 ${data.movies} / 全集 ${info?.total_count||0} 个条目</span><button onclick="resetFilters()">查看本合集全部 · 清除筛选</button></div>`+collectionCoverOptions(info)}
  function collectionCoverOptions(info){
   if(!info||(!data.items.length&&!info.custom_cover))return '';
   const options=data.items.filter(item=>item.kind==='movie').map(item=>`<option value="${item.id}" ${item.id===info.custom_cover?'selected':''}>${esc(item.title)}</option>`).join('');
@@ -337,7 +343,7 @@ const serverBrowse=(()=>{
    return [{id,label,value:''}];
   });
   if(currentActor)labels.push({id:'actorPage',label:'演员 · '+currentActor,value:''});
-  if(activeCatalogFacet)labels.push({id:'facet',label:'分类 · '+activeCatalogFacet.name,value:''});
+  if(activeCatalogFacet)labels.push({id:'facet',label:({studio:'厂商',series:'系列',director:'导演',publisher:'发行商'}[activeCatalogFacet.kind]||'分类')+' · '+activeCatalogFacet.name,value:''});
   const draft=window.WorkflowFilters?.values();
   const tagLogic=(draft?.filters.tagLogic||$('tagLogic').value)==='any'?'任一标签':'全部标签';
   for(const tag of draft?.tags||activeTags)labels.push({id:'tag',label:tagLogic+' · '+tag,value:tag});
@@ -345,15 +351,18 @@ const serverBrowse=(()=>{
  }
  function renderCriteria(){
   const panel=$('filterSummary');if(!panel)return;
-  const labels=criteriaLabels();const hasOrigin=Boolean(history.state?.velvetOrigin);panel.hidden=!labels.length&&!hasOrigin;
+  const labels=criteriaLabels();const hasOrigin=Boolean(history.state?.velvetOrigin);
+  if(hasOrigin&&panel.nextElementSibling!==$('actorProfile'))$('actorProfile').before(panel);
+  if(!hasOrigin&&panel.previousElementSibling!==$('activeTags'))$('activeTags').after(panel);
+  panel.hidden=!labels.length&&!hasOrigin;
   if($('openFilters'))$('openFilters').textContent=labels.length?'筛选 ('+labels.length+')':'筛选';
   panel.innerHTML=(hasOrigin?'<button type="button" onclick="returnToSourceFilm()">← 返回原影片</button>':'')+(labels.length?`<span class="muted" role="status">命中 ${data.movies} 部作品</span>`+
    labels.map(({id,label,value})=>`<button type="button" data-filter="${id}" data-value="${esc(value)}" onclick="serverBrowse.clearCriterion(this)" aria-label="移除 ${esc(label)}"><span class="criteriaValue">${esc(label)}</span><span aria-hidden="true">×</span></button>`).join(''):'');
  }
  function clearCriterion(button){
   const {filter,value}=button.dataset;
-  if(filter==='actorPage')return returnFromActor();
-  if(filter==='tag'){activeTags.delete(value);syncTagSelection()}
+  if(filter==='actorPage'){currentActor='';actorReturn=null;$('actor').value='';$('actor').disabled=false;$('actorProfile').hidden=true;$('pageTitle').textContent='全部视频'}
+  else if(filter==='tag'){activeTags.delete(value);syncTagSelection()}
   else if(filter==='facet'){activeCatalogFacet=null;$('actorProfile').hidden=true}
   else if(Object.hasOwn(filterDefaults,filter))$(filter).value=filterDefaults[filter];
   else return;
@@ -444,5 +453,9 @@ const serverBrowse=(()=>{
  for(const [id,kind]of [['excludeTag','tags'],['actor','actors'],['studio','studio']]){
   const old=$(id),input=document.createElement('input');input.id=id;input.placeholder=old.options[0].textContent;input.setAttribute('list','suggest-'+id);input.onchange=old.onchange||(()=>{page=1;render()});input.onfocus=()=>suggest(id,kind);input.oninput=()=>{clearTimeout(suggestTimer);suggestTimer=setTimeout(()=>suggest(id,kind),180)};old.replaceWith(input);input.insertAdjacentHTML('afterend',`<datalist id="suggest-${id}"></datalist>`);
  }
- return {render,refresh,syncTags:syncTagSelection,refreshTagOptions:loadTagOptions,clearCriterion,stepWork,restoreScroll(top,focus){viewScroll={scope:JSON.stringify(criteria()),top:Number(top)||0,focus}},error:showError,relationOptions,bindRelationSuggestions,ensureRelationOptions,retryCode,resetCollection(){const url=new URL(location.href);url.searchParams.delete('collection');history.replaceState(history.state,'',url);collectionReturn=null},loadMovie,openMovie,toggle,toggleKey,toggleSelectionMode,selectPage,clearSelection,scrape,random,relations,openCollection,leaveCollection,restoreCollection,collectionCard,saveCollectionCover,get collectionId(){return collectionId()},get collectionReturn(){return collectionReturn},async repairSnapshot(){const filters=criteria();if(!pending&&!queryFailed&&snapshot&&JSON.stringify(filters)===scope)return snapshot;const first=await get('/api/library/query?'+new URLSearchParams({...filters,limit:1}));return first.snapshot},get total(){return total},get ready(){return !!data},cancel(){viewScroll=null;stopPreviews();clearTimeout(timer);controller?.abort();busy(false);++epoch;cancelMovieOpen()},redraw:()=>data&&draw(),remove(key){const item=chosen.get(key);chosen.delete(key);if(item)chosenIds.delete(item.id);draw()}};
+ async function searchTitles(q,signal){
+  const result=await get('/api/library/query?'+new URLSearchParams({...criteria(),q,limit:6,offset:0}),signal);
+  return result.items;
+ }
+ return {currentListing:id=>data?.items.find(item=>item.kind!=='collection'&&Number(item.id)===Number(id)),searchTitles,render,refresh,syncTags:syncTagSelection,refreshTagOptions:loadTagOptions,clearCriterion,stepWork,restoreScroll(top,focus){viewScroll={scope:JSON.stringify(criteria()),top:Number(top)||0,focus}},error:showError,relationOptions,bindRelationSuggestions,ensureRelationOptions,retryCode,resetCollection(){const url=new URL(location.href);url.searchParams.delete('collection');history.replaceState(history.state,'',url);collectionReturn=null},loadMovie,openMovie,toggle,toggleKey,toggleSelectionMode,selectPage,clearSelection,scrape,random,relations,openCollection,leaveCollection,restoreCollection,collectionCard,saveCollectionCover,get reopeningDetail(){return Boolean(movieRequest?.startedClosed)},get collectionId(){return collectionId()},get collectionReturn(){return collectionReturn},async repairSnapshot(){const filters=criteria();if(!pending&&!queryFailed&&snapshot&&JSON.stringify(filters)===scope)return snapshot;const first=await get('/api/library/query?'+new URLSearchParams({...filters,limit:1}));return first.snapshot},get total(){return total},get ready(){return !!data},cancel(){viewScroll=null;stopPreviews();clearTimeout(timer);controller?.abort();busy(false);++epoch;cancelMovieOpen()},redraw:()=>data&&draw(),remove(key){const item=chosen.get(key);chosen.delete(key);if(item)chosenIds.delete(item.id);draw()}};
 })();window.serverBrowse=serverBrowse;

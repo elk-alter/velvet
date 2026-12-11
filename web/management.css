@@ -48,3 +48,36 @@ body.manager-open aside button.nav-active{background:transparent;color:var(--tex
 .ds-state[data-state=owned] {color:var(--accent)}
 #dsPages {justify-content:center}
 @media(max-width:500px){.ds-work{flex-wrap:wrap}.ds-end{flex-direction:row;align-items:center}.ds-view form input[name=name]{flex:1;width:140px}}
+
+.managerSectionPicker { display:none }
+.archiveSetup #archiveFields { display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px 12px }
+.archiveSetup #archiveFields > label,.managerBody .archiveMode { margin:4px 0 }
+.archiveSetup #archiveFields > div,.archiveSetup #archiveFields > details { grid-column:1/-1 }
+.archiveSetup #archiveInventoryState { display:inline;margin-right:10px }
+.archiveSetup #archiveOptions { padding:10px 0 }
+.archiveSetup summary { cursor:pointer }
+.archiveActions { display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding-block:6px }
+.archiveActions [hidden] { display:none }
+.archiveConfirm,.dialogFooter { padding-bottom:max(10px,env(safe-area-inset-bottom)) }
+#archivePreview { scroll-margin-top:6rem }
+#archivePreview .path,.managerBody .path { overflow-wrap:anywhere }
+.dialogChrome>.close { flex:none;position:static;float:none;margin:0 }
+.dialogChrome { display:flex;align-items:center;justify-content:space-between;gap:12px }
+@media(max-width:750px) {
+ .managerHeader { padding:8px 0;gap:8px }
+ .managerHeader h2 { margin:2px 0;font-size:22px }
+ .managerBreadcrumb,.managerNav { display:none }
+ .managerSectionPicker { display:flex;align-items:center;gap:10px;margin:8px 0;color:var(--muted) }
+ .managerSectionPicker select { flex:1;max-width:100%;min-height:42px }
+ .managerBody { padding:12px }
+ .managerBody .archiveSetup { padding:10px;margin:8px 0 }
+ .archiveSetup #archiveFields { grid-template-columns:minmax(0,1fr) auto;gap:6px }
+ .archiveSetup #archiveFields > button { max-width:110px;white-space:normal }
+ .archiveConfirm { position:sticky;bottom:0;background:var(--panel);z-index:2 }
+}
+
+.dialogChrome .close { order:10 }
+.managerConfig { position:relative;align-self:center }
+.managerConfig summary { cursor:pointer;padding:8px 12px }
+.managerConfig[open] > div { position:absolute;top:100%;left:0;display:grid;min-width:14rem;padding:6px;z-index:10;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow) }
+.managerConfig button { text-align:left }

@@ -1,10 +1,13 @@
 # 规划与接力入口
 
+独立前端重构采用 [M0–M4 实施计划](frontend/README.md)，页面级验收见 [85 项迁移表](frontend/PAGE-MAP.md)。
+
 ## 唯一来源与冲突处理
 
 |问题|权威文档|
 |---|---|
 |当前已发布能力|[功能](FEATURES.md)及对应版本说明，仍须核对代码|
+|Beta.10.1 整理与全站体验修复|[B10F-01–04、VL-04 液态玻璃及发布门槛](BETA10-AUTO-ARCHIVE.md#beta101-体验修复)|
 |Beta.10 自动归档空间、命名与迁移|[B10-01–05 设计与验收](BETA10-AUTO-ARCHIVE.md)|
 |Beta.8 自动归档、Beta.9 存量硬盘、Beta.10 电影与写真归档、Beta.11 NAS|[需求与验收](POST-ALPHA-PLAN.md)|
 |迭代顺序|[路线图](ROADMAP.md)|

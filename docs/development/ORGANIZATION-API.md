@@ -10,7 +10,7 @@ GET沿用本机Host检查及NAS Basic认证；POST另需X-Velvet-Token及JSON请
 
 ## 读接口
 
-- alpha.15 候选支持 `GET /api/storage/scan-batch?id=`，省略 ID 返回最近批次。每个位置给出独立状态、文件数和异常数，服务重启后未完成项显示中断。 `GET /api/storage/query` 的 `device` 也接受逗号分隔的位置 ID，固定同一批快照并在选定范围内去重。整理任务列表可传 `scope=all|active|recovery|history`。
+- alpha.15 候选支持 `GET /api/storage/scan-batch?id=`，省略 ID 返回最近批次。每个位置给出独立状态、文件数和异常数，服务重启后未完成项显示中断。 `GET /api/storage/query` 的 `device` 也接受逗号分隔的位置 ID，固定同一批快照并在选定范围内去重。整理任务列表可传 `scope=all|active|recovery|history`。可选的 `operation` 按批准操作精确匹配，`source` 按任一来源文件路径子串查询，均在分页前生效。任务行补充 `operation`、`source_root`、`source_count`、`target_root` 和 `paused`，多来源行只展示首个来源简称，完整范围见任务详情。
 
 - `GET /api/storage/directories?path=&offset=0` 返回一次目录列表及 `path`、`parent`、`crumbs`、`next`。省略 `path` 列出可浏览根。浏览 Windows 本地固定或移动卷，限制为目录并拒绝穿越链接。服务模式限制为已配置的媒体位置根 `/media`。
 
@@ -192,3 +192,11 @@ storage_root_proofs是新增登记证据，不改变物理任务批准。已批�
 `POST /api/storage/batch-review` 使用 snapshot、selected、kind、collection 和可选 start。返回自然排序的 items、前后建议和 digest。`batch-apply` 使用相同参数、digest 和 confirmed=true，在同一事务保存修改和历史。校验查询范围和该物理文件最近一次完成盘点的版本。每批可处理 1–200 项。分组需要同一目录，独立影片允许跨目录。`GET /api/storage/batch-history?offset=0` 每页返回 20 条。`POST /api/storage/batch-undo` 使用 id 和 confirmed=true；任一文件已变化时整批回滚。
 
 `GET /api/storage/comparisons?offset=0` 返回 groups、total、offset，每页最多 100 组。使用各位置最新的已完成或部分完成盘点，排除隐藏目录，重叠位置去重。各行包含位置、外挂字幕、质量提示及匹配到的片库 ID。历史哈希和偏好用于筛选，核验绑定沿用 storage/relink 的现场校验与片库范围检查。任务 detail.source_outcomes 返回整个批次各来源的统计，与当前页独立。
+
+## Beta.10.1 归档预览与恢复
+
+沿用 /api/organization/auto-archive。分页预览新增 migration、migration-batch 与 review-groups；group 可读取一个作品的全部候选。options.deferred 保存本批暂缓的相对路径，仅用于固定清单，不可用于启用持续复制。migration-preview 遇到无删除权限的成员时返回 blocked，不生成执行清单。
+
+迁移状态按 phase 与 actions 渲染。migration-recheck 仅读取原清单、根目录身份及权限，返回 blocked、剩余文件数、视频数与范围摘要。migration-revise 要求该摘要，重新核验幸存的完整文件组，生成 prepared 清单；迁移仍需 migration-approve 单独确认。migration-dismiss 仅适用于尚未执行、未关联任务的清单。旧记录缺 job 时按同一审批摘要恢复关联，保留 review 状态。已有任务的恢复和源清理继续使用原有接口。
+
+单次迁移可传 options.only 和 options.deferred（各最多 5,000 条相对路径）。only 缺省表示全范围，空数组表示空范围。分页响应含 totals、reasons，可用 category 缩小范围；migration-page 提供与该摘要绑定的卷关系、源目标目录、成员与原位保留项。审批继续校验原摘要及文件身份。

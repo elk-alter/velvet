@@ -16,6 +16,12 @@
 
 检查内容：公开路径、常见凭据模式、文档本地链接、Python/外部及内联 JS 语法、前端静态路由与 Docker 资源、版本与变更记录。检查不访问个人片库，不导入 app.py，不请求资料来源。
 
+## Windows 候选前端
+
+使用新界面的 Windows 包需向 `scripts/release.py` 显式传入 `--frontend-bundle <已核验的 velvet-ui-构建号.zip>`。先比对候选验收记录中的静态包 SHA-256。构建器校验清单、文件集、入口标识和各文件摘要后，将静态资源写入 `payload/web/candidate`，将清单写入 `payload/windows/frontend.json`。不传参数时生成原界面安装包，源码归档不包含构建产物。不要把未核验的上传文件当作安装输入，摘要校验只检测内容是否一致。
+
+正式构建仍要求干净的已提交版本。工作树内的隔离验收用 [Windows 检查脚本](../frontend/acceptance/README.md) 构造只含运行文件的本地演练包，不生成发布版本。检查解压后的安装、重启和回退，核对 `active.json` 中的 `current.frontend` 与服务返回的 `velvet-build`，并逐个检查 HTTP 内容摘要。演练包、数据库与日志不进入 Git。
+
 ## 构建与发布
 
 ```bash

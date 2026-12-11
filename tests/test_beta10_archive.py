@@ -17,6 +17,123 @@ class ArchiveWorkflowTests(unittest.TestCase):
         self.app.INVENTORY.scan(self.device)
         return film
 
+    def test_blocked_approval_rechecks_without_starting_or_splitting_family(self):
+        film=self.sample()
+        (self.source/'DEMO-555.mp4').write_bytes(b'other')
+        self.app.INVENTORY.scan(self.device)
+        migrations=self.archive.migrations
+        preview=self.archive.preview(self.device,str(self.target),'code')
+        draft=migrations.preview(self.device,str(self.target),'code',{},preview['digest'])
+        with self.app.db() as c:
+            c.execute("UPDATE archive_migrations SET state='review' WHERE draft=?",(draft['id'],))
+        self.assertIn('recheck',migrations.status()[0]['actions'])
+        with patch('velvet.organization_preflight.delete_access',side_effect=lambda p:not str(p).endswith('.srt')):
+            check=migrations.recheck(draft['id'])
+            self.assertEqual((check['files'],check['videos'],len(check['blocked'])),(1,1,1))
+            revised=migrations.revise(draft['id'],check['digest'])
+        self.assertNotEqual(revised['id'],draft['id'])
+        self.assertEqual(revised['videos'],1)
+        with self.app.db() as c:self.assertEqual(c.execute('select count(*) from organization_jobs').fetchone()[0],0)
+        self.assertTrue((film/'DEMO-123.mp4').exists())
+        self.assertEqual(migrations.page(revised['id'])['total'],1)
+        with self.assertRaises(ValueError):migrations.approve(draft['id'],draft['digest'])
+
+    def test_fit_batch_and_metadata_files(self):
+        for i in range(10):(self.source/f'DEMO-{101+i}.mp4').write_bytes(b'v')
+        foreign=self.source/'unrelated.mp4'
+        foreign.write_bytes(bytes.fromhex('0005160700020000')+bytes(4088))
+        self.app.INVENTORY.scan(self.device)
+        p=self.archive.preview(self.device,str(self.target),'jp-flex',{'fit':True})
+        self.assertEqual(p['total'],10)
+        self.assertEqual(p['eligible'],10,p['items'])
+        self.assertEqual(p['batch']['count'],8)
+        self.assertTrue(all('待补演员' in i['destination'] for i in p['items']))
+        self.archive.enable(self.device,str(self.target),'jp-flex',p['digest'],{'fit':True})
+        self.archive.tick()
+        self.assertEqual(len(self.archive.status()['jobs']),8)
+        self.assertTrue(foreign.exists())
+
+    def test_defer_one_version_and_keep_companions_in_the_fixed_scope(self):
+        for folder in ('Cut A','Cut B'):
+            movie=self.source/folder
+            movie.mkdir()
+            (movie/'DEMO-321.mp4').write_bytes(folder.encode())
+            (movie/'DEMO-321.srt').write_bytes(b'subtitle')
+        self.app.INVENTORY.scan(self.device)
+        p=self.archive.preview(self.device,str(self.target),'code',{'fit':True})
+        self.assertEqual(p['review'],2)
+        self.assertEqual(len({r['group'] for r in p['items']}),1)
+        options={'fit':True,'deferred':[p['items'][1]['relative']]}
+        revised=self.archive.preview(self.device,str(self.target),'code',options)
+        self.assertEqual((revised['eligible'],revised['migration']['count']),(1,1))
+        self.assertEqual(revised['items'][0]['attachments'],['DEMO-321.srt'])
+        with self.assertRaises(ValueError):self.archive.enable(self.device,str(self.target),'code',revised['digest'],options)
+        fixed=self.archive.migrations.preview(self.device,str(self.target),'code',options,revised['digest'])
+        self.assertEqual((fixed['videos'],fixed['total']),(1,2))
+
+    def test_blocked_companion_is_actionable_before_freezing_the_first_draft(self):
+        self.sample()
+        p=self.archive.preview(self.device,str(self.target),'code',{'fit':True})
+        with patch('velvet.archive_migration.delete_access',side_effect=lambda path:path.suffix!='.srt'):
+            report=self.archive.migrations.preview(self.device,str(self.target),'code',{'fit':True},p['digest'])
+        self.assertEqual(report['blocked'][0]['relative'],p['items'][0]['relative'])
+        with self.app.db() as c:self.assertEqual(c.execute('SELECT count(*) FROM archive_migrations').fetchone()[0],0)
+
+    def test_lost_job_link_recovers_the_existing_receipt_without_executing(self):
+        self.sample()
+        p=self.archive.preview(self.device,str(self.target),'code')
+        m=self.archive.migrations
+        draft=m.preview(self.device,str(self.target),'code',{},p['digest'])
+        job=m.approve(draft['id'],draft['digest'])['job']
+        self.assertEqual(self.app.ORGANIZATION.run_once(job)['state'],'done')
+        with self.app.db() as c:c.execute("UPDATE archive_migrations SET job='',state='review' WHERE draft=?",(draft['id'],))
+        m.ensure();m.ensure()
+        status=m.status()[0]
+        self.assertEqual((status['job'],status['state'],status['phase']),(job,'review','result_review'))
+        self.assertNotIn('recheck',status['actions'])
+        with self.app.db() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM organization_jobs").fetchone()[0],1)
+            self.assertEqual(c.execute("SELECT count(*) FROM archive_releases").fetchone()[0],0)
+
+    def test_capacity_selects_complete_smaller_file(self):
+        from velvet.archive_budget import fit_batch
+        mib=1024**2
+        entries=[dict(size=s*mib,companions=[],sidecar_bytes=500,cached_image_bytes=0) for s in (300,14,40)]
+        items=[dict(state='ready') for _ in entries]
+        batch=fit_batch(entries,items,dict(free=125*mib,pending=5*mib),0,0)
+        self.assertEqual([i.get('in_batch',False) for i in items],[False,True,False])
+        self.assertEqual(batch['count'],1)
+        self.assertTrue(batch['space']['sufficient'])
+
+    def test_exfat_same_volume_fixed_transfer(self):
+        import os,tempfile
+        from velvet.storage_inventory import volume_details,root_file_id
+        root=os.environ.get('VELVET_TEST_EXFAT')
+        if not root or volume_details(root)['filesystem'].upper()!='EXFAT':self.skipTest('requires an exFAT test volume')
+        self.assertTrue(root_file_id(Path(root).anchor))
+        with tempfile.TemporaryDirectory(dir=root) as tmp:
+            self.source=Path(tmp)/'incoming'
+            self.target=self.source/'sorted'
+            self.source.mkdir()
+            self.target.mkdir()
+            self.device=self.app.INVENTORY.register(str(self.source),'exFAT sample')
+            self.sample()
+            p=self.archive.preview(self.device,str(self.target),'code',{'fit':True})
+            m=self.archive.migrations
+            draft=m.preview(self.device,str(self.target),'code',{'fit':True},p['digest'])
+            self.assertEqual((draft['same_volume'],draft['operation'],draft['source_bytes']),(True,'copy',0))
+            job=m.approve(draft['id'],draft['digest'])['job']
+            result=self.app.ORGANIZATION.run_once(job)
+            self.assertEqual(result['state'],'done',result)
+            m.tick()
+            self.assertEqual(m.status()[0]['state'],'done',m.status())
+            self.assertEqual((self.target/'DEMO-123/DEMO-123.mp4').read_bytes(),b'video')
+            self.assertEqual((self.target/'DEMO-123/DEMO-123.en.srt').read_bytes(),b'subtitle')
+            self.assertFalse((self.source/'Example/DEMO-123.mp4').exists())
+            self.app.INVENTORY.scan(self.device)
+            next_preview=self.archive.preview(self.device,str(self.target),'code',{'fit':True})
+            self.assertEqual(next_preview['total'],0)
+
     def test_custom_plan_is_the_path_that_gets_copied(self):
         self.sample()
         options={'folder':'Library/{code}','filename':'{code}[ - {edition}]','directory':'Example'}

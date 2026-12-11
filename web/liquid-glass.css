@@ -1,0 +1,681 @@
+
+/* Navigation and playback chrome share a material; editorial imagery keeps its own colours. */
+html[data-material=glass]{--glass-base:#eef1f6;--glass-ink:#20212b;--glass-tint:rgba(239,244,251,.85);--glass-glint:#fffffff2;--glass-edge:#8c9bad69;--glass-shade:#5767851f}
+html[data-material=glass][data-theme=dark]{--glass-base:#20232d;--glass-ink:#f3f1f6;--glass-tint:rgba(34,37,49,.88);--glass-glint:#ffffff3d;--glass-edge:#bccbe43a;--glass-shade:#03061145}
+html[data-material=glass] :is(.atlasBar,.atlasTabs,.dialogChrome,.floatingPlayer>header,body>header:has(#viewerAppearance)){
+ color:var(--glass-ink);background:linear-gradient(118deg,var(--glass-glint),transparent 32%) 0 0 / 100% 2px no-repeat,var(--glass-base);
+ border-color:var(--glass-edge);box-shadow:inset 0 1px var(--glass-glint),0 3px 16px var(--glass-shade)
+}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+ html[data-material=glass]:not([data-opaque-glass]) :is(.atlasBar,.atlasTabs,.dialogChrome,.floatingPlayer>header,body>header:has(#viewerAppearance)){
+  background-color:var(--glass-tint);-webkit-backdrop-filter:blur(16px) saturate(1.16);backdrop-filter:blur(16px) saturate(1.16)
+ }
+}
+html[data-material=glass] :is(.atlasTheme,.atlasTabs > button,#viewerAppearance){position:relative;isolation:isolate;border-radius:18px}
+html[data-material=glass] .atlasFilters button:not(.officialGlass *)[aria-pressed=true],html[data-material=glass] #detail .playback-actions .accent{box-shadow:inset 0 1px 1px var(--glass-glint),0 2px 6px var(--glass-shade)}
+html[data-material=glass] .atlasTabs{inset:auto 10px max(7px,env(safe-area-inset-bottom));padding:4px;border:1px solid var(--glass-edge);border-radius:24px}
+html[data-material=glass] .atlasTabs [aria-current=page]{background:var(--glass-base)}
+
+/* The image and its fade share one clipping boundary across every viewport. */
+html[data-material=glass]{
+ --glass-page:#f5f2ee;--glass-solid:#faf6f3;--glass-text:#261f27;--glass-muted:#615661;
+ --glass-line:#dad1d8;--glass-active:#eadfe6;--glass-accent:#694868;--glass-halo:#f7e5f033;
+ --glass-sidebar:clamp(178px,16vw,214px);--glass-base:#f1ebec;--glass-ink:var(--glass-text);--glass-tint:#f3eef1ee;
+}
+html[data-material=glass][data-theme=dark]{
+ --glass-page:#14131a;--glass-solid:#201d27;--glass-text:#f4eef4;--glass-muted:#c7bcca;
+ --glass-line:#413945;--glass-active:#403444;--glass-accent:#e8c9e5;--glass-halo:#e1bbe013;
+ --glass-base:#292330;--glass-tint:#27222eec;
+}
+html[data-material=glass] body,html[data-material=glass] body :is(main,#libraryPage,#detail,.managerView){
+ --bg:var(--glass-page);--panel:var(--glass-solid);--control:var(--glass-solid);--surface-raised:var(--glass-solid);
+ --surface-quiet:var(--glass-active);--text:var(--glass-text);--muted:var(--glass-muted);--line:var(--glass-line);
+ --accent:var(--glass-accent);--accent-soft:var(--glass-active);--sidebar-width:var(--glass-sidebar);
+ color:var(--glass-text);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei UI","Noto Sans CJK SC",sans-serif;
+}
+html[data-material=glass] body,html[data-material=glass] main {background-color:var(--glass-page)}
+html[data-material=glass] .atlasBar {box-shadow:none;background:var(--glass-page);border-color:transparent;backdrop-filter:none}
+html[data-material=glass] .glassFeature {isolation:isolate;position:relative;overflow:hidden;display:flex;align-items:flex-end;min-height:clamp(205px,24vw,330px);margin:0 0 18px;border-radius:16px;background:#302c3b;color:#fff}
+html[data-material=glass] .glassFeature[hidden]{display:none}
+.glassFeature>img {position:absolute;inset:0;z-index:0;width:100%;height:100%;object-fit:cover;object-position:center 40%}
+.glassFeature::after {content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(90deg,#100e1bd9,transparent 80%),linear-gradient(0deg,#13111c9e,transparent 80%)}
+.glassFeatureCopy {position:relative;z-index:2;padding:clamp(17px,3vw,40px);max-width:95%}
+.glassFeatureCopy h2 {font-size:clamp(25px,3.2vw,47px);line-height:1.12;text-wrap:balance;overflow-wrap:anywhere;margin:8px 0 16px;color:white}
+.glassFeatureCopy small {color:#f3eaf4}
+html[data-material=glass] :is(.glassFeatureAction,#detail .playback-actions .accent){border-radius:100px;background:#f0e7ed;color:#281e2a;border:1px solid #fff9;min-height:36px;padding:6px 18px;font-weight:650}
+html[data-material=glass] .atlasFilters button:not(.officialGlass *),html[data-material=glass] .atlasBar > button{border-radius:30px}
+html[data-material=glass] :is(.atlasTheme,.atlasTabs > button,#viewerAppearance,.glassFeatureAction,#detail .playback-actions .accent,.playbackStage>header button){position:relative;isolation:isolate}
+html[data-material=glass] .atlasFilters [aria-pressed=true],html[data-material=glass] aside [aria-current=page],html[data-material=glass] aside .nav-active{background:var(--glass-active);color:var(--glass-text)}
+html[data-material=glass] #detail .filmHero {position:relative;isolation:isolate;overflow:hidden;min-height:clamp(320px,38vw,510px);border-radius:15px;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:10px;padding:clamp(18px,3vw,38px);background:#24212e;color:#fff}
+html[data-material=glass] #detail .filmHero .filmPoster {position:absolute;inset:0;z-index:-2;width:100%;height:100%;aspect-ratio:auto;margin:0;border-radius:0}
+html[data-material=glass] #detail .filmHero::before {display:block;content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(90deg,#121020e3,#18142365 60%,transparent),linear-gradient(0deg,#16121edb,transparent 85%)}
+html[data-material=glass] #detail .filmSummary {max-width:min(48em,100%);color:white}
+html[data-material=glass] #detail #filmSummary h2{font-size:clamp(26px,3.1vw,44px);color:white}
+html[data-material=glass] #detail .filmHero :is(.muted,small,dt){color:#eee3ef}
+html[data-material=glass] #detail .atlasFacts{width:min(100%,650px);background:#211c29ed;color:white;border:1px solid #eee2f03b;padding:12px 16px;border-radius:12px}
+html[data-material=glass] #detail .atlasFacts h3{font-size:.9rem}
+html[data-material=glass] #detail .filmCredits dd button[data-kind]{color:white;background:#493d4b}
+html[data-material=glass] #detail .filmPoster .atlasSceneLink{top:9px;right:9px;bottom:auto;left:auto;z-index:1}
+html[data-material=glass] .managerBody,html[data-material=glass] :is(.diskScope,.settingsSection,.archiveBatch,#toolBody,#toolFooter){background:var(--glass-solid);color:var(--glass-text);backdrop-filter:none}
+html[data-material=glass] #toolDialog:has(#migrationImpact) .dialogChrome{background:var(--glass-solid);backdrop-filter:none}
+html[data-material=glass] .floatingPlayer{border:1px solid var(--glass-edge);border-radius:15px;background:#1e1925}
+html[data-material=glass] .floatingPlayer>header{color:var(--glass-text)}
+html[data-material=glass] .floatingPlayer>header button{color:var(--glass-text);background:var(--glass-base);border-color:var(--glass-edge)}
+html[data-material=glass] .atlasTabs {background-color:var(--glass-tint);color:var(--glass-text)}
+html[data-material=glass] .atlasTabs > button[aria-current=page]{color:var(--glass-ink);background:var(--glass-active)}
+html[data-material=glass] :focus-visible{outline:2px solid var(--glass-accent);outline-offset:3px}
+@media(min-width:751px){
+ html[data-material=glass] body>aside{inset:10px auto 10px 9px;height:auto;width:calc(var(--glass-sidebar) - 19px);border:1px solid var(--glass-edge);border-radius:16px;padding-inline:10px}
+ html[data-material=glass] body.atlasFold :is(main,.managerView,.atlasBar){margin-left:0}
+ html[data-material=glass] body:has(#libraryPage:not([hidden])) #libraryPage .atlasSearch{left:calc(50% + var(--glass-sidebar)/2)}
+ html[data-material=glass] body.atlasFold:has(#libraryPage:not([hidden])) #libraryPage .atlasSearch{left:50%}
+}
+@media(max-width:750px){
+ html[data-material=glass] .glassFeature{min-height:177px;margin-bottom:12px;border-radius:12px}
+ html[data-material=glass] #detail .filmHero{min-height:0;padding:clamp(100px,20vh,165px) 14px 14px;gap:8px}
+ html[data-material=glass] #detail .filmHero .filmPoster{height:100%}
+ html[data-material=glass] #detail .atlasFacts{padding:8px 10px}
+ html[data-material=glass] :is(.atlasTabs > button,.glassFeatureAction,.floatingPlayer button,.atlasFilters button:not(.officialGlass *),.atlasTheme){min-height:44px}
+ html[data-material=glass] :is(#filterDialog,#directoryPicker):modal{inset:auto 0 0;margin:0;width:100%;max-width:100%;border-radius:20px 20px 0 0;max-height:90dvh}
+ html[data-material=glass] .floatingPlayer{bottom:calc(78px + env(safe-area-inset-bottom))}
+}
+html[data-material=glass] body:has(#viewerAppearance){background:var(--glass-page);color:var(--glass-text);--surface:var(--glass-solid);--muted:var(--glass-muted);--accent:var(--glass-accent)}
+html[data-material=glass] body:has(#viewerAppearance) :is(.card,input,button){background-color:var(--glass-solid);color:var(--glass-text);border-color:var(--glass-line)}
+html[data-material=glass] body:has(#viewerAppearance) button[aria-pressed=true]{background-color:var(--glass-active)}
+html[data-material=glass] #detail:has(#viewerBackdrop){position:relative;isolation:isolate;background:var(--glass-page);padding:clamp(14px,3vw,40px);border-radius:16px;overflow:hidden}
+html[data-material=glass] #viewerBackdrop{position:absolute;inset:0 0 auto;width:100%;height:clamp(175px,31vw,350px);object-fit:contain;z-index:-1;mask-image:linear-gradient(#000 52%,transparent);opacity:.48}
+html[data-material=glass] #viewerBackdrop:not([hidden])~#detail-title{margin-top:clamp(45px,9vw,130px);overflow-wrap:anywhere}
+html[data-material=glass][data-opaque-glass] :is(.atlasTabs,aside,.dialogChrome,.floatingPlayer>header,body>header:has(#viewerAppearance)){backdrop-filter:none;background:var(--glass-base)}
+html.privacyMode .glassFeature,html.privacyMode #detail .filmPoster,html.privacyMode .playbackStage video{visibility:hidden}
+@media(forced-colors:active){.glassFeature::after,#detail .filmHero::before{background:Canvas}.glassFeatureCopy h2,.glassFeatureCopy small{color:CanvasText}}
+
+html[data-material=glass] #detail .filmHero{--text:#fff;--muted:#e4dce8;--line:#796780;--panel:#292330;--control:#39303f;--surface-quiet:#322a39;--surface-raised:#39303f;--accent:#f1e2f6;--on-accent:#211924}
+html[data-material=glass] #detail .filmHero .dialogTools{background:transparent;color:#eee7f1}
+html[data-material=glass] #detail .filmHero :is(button,select):not(.officialGlass *){color:#faf6fc;background-color:#39303f;border-color:#8a7b90}
+html[data-material=glass] #detail .filmHero .playback-actions .accent,html[data-material=glass] #detail .filmHero .dialogTools .accent{background:#f0e7ed;color:#281e2a}
+html[data-material=glass] #detail .filmHero .dialogTools select option{color:#faf6fc;background:#39303f}
+html[data-material=glass] .playbackStage header [data-appearance-settings]{background:#eee6ee;color:#241e28}
+
+html[data-material=glass] body:has(#managerView[hidden]):has(#libraryPage:not([hidden]) .glassFeature:not([hidden])){isolation:isolate}
+html[data-material=glass] body:has(#managerView[hidden]):has(#libraryPage:not([hidden]) .glassFeature:not([hidden]))>.libraryScenery{content:"";position:absolute;inset:0 0 auto;height:clamp(265px,34vw,450px);z-index:-1;pointer-events:none;background:linear-gradient(to bottom,transparent 52%,var(--glass-page)),linear-gradient(90deg,#14101dc9,transparent 80%),var(--library-artwork,none) center 40%/cover no-repeat,var(--glass-page)}
+html[data-material=glass] body:has(#managerView[hidden]):has(#libraryPage:not([hidden]) .glassFeature:not([hidden])) :is(main,.atlasBar,.glassFeature){background:transparent;border-color:transparent}
+html[data-material=glass] .glassFeature{border-radius:0;min-height:clamp(180px,20vw,275px);margin-bottom:0;overflow:visible}
+html[data-material=glass] .glassFeature>img,html[data-material=glass] .glassFeature::after{opacity:0}
+html[data-material=glass] .glassFeatureCopy{border-radius:14px;padding:14px 18px;background:transparent;text-shadow:0 1px 5px #000,0 1px 12px #000}
+html[data-material=glass] body:has(.glassFeature:not([hidden])) .atlasBar > button{background:var(--glass-base)}
+html[data-material=glass] #detail .filmHero{border-radius:0;min-height:clamp(260px,34vw,440px)}
+html[data-material=glass] #detail .atlasFacts{background:transparent;margin:0;border:0;padding:0;width:auto}
+html[data-material=glass] #detail .dialogBody>.dialogTools{position:static;margin:8px 0 16px;padding:12px;border:1px solid var(--glass-line);border-radius:12px;background:var(--glass-solid)}
+html[data-material=glass] #detail .filmHero .playback-actions .accent{background:#faf2f6;color:#211924;text-shadow:none;box-shadow:none}
+html[data-material=glass] #detail .playback-actions .accent canvas{opacity:.12}
+html[data-material=glass] #play-methods button.viewerPrimary{background:var(--glass-accent);color:var(--glass-solid);font-weight:700}
+@media(max-width:750px){
+ html[data-material=glass] #detail .filmHero{min-height:0;padding:clamp(65px,12vh,105px) 14px 16px}
+ html[data-material=glass] .glassFeature{min-height:145px}
+ html[data-material=glass] #detail .versionComparisonTable table{table-layout:auto}
+}
+@media(forced-colors:active){html[data-material=glass] .glassFeatureCopy{background:Canvas;color:CanvasText;text-shadow:none}}
+
+html[data-material=glass] body:has(#managerView[hidden]):has(.glassFeature:not([hidden])) #libraryPage{background:transparent}
+html[data-material=glass] .playbackStage header [data-appearance-settings] canvas{opacity:.16}
+html[data-material=glass] #detail .filmHero .atlasFacts:has(#filmCreditLinks[hidden]){display:none}
+
+/* Both desktop navigation states sample the existing full-width library backdrop. */
+@media (min-width:751px) {
+ html[data-material=glass] body:has(> #managerView) .atlasBar>.atlasHamb {
+  color:var(--glass-text);
+  background:var(--glass-base);
+  border-color:var(--glass-edge);
+  box-shadow:inset 0 1px var(--glass-glint);
+  -webkit-backdrop-filter:none;
+  backdrop-filter:none;
+ }
+ html[data-material=glass] body>aside .navLabel {
+  color:color-mix(in srgb,var(--glass-text) 78%,var(--glass-muted));
+ }
+ @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+  html[data-material=glass]:not([data-opaque-glass]) body:has(> #managerView) .atlasBar>.atlasHamb {
+   background:color-mix(in srgb,var(--glass-base) 67%,transparent);
+   -webkit-backdrop-filter:blur(18px) saturate(1.18);
+   backdrop-filter:blur(18px) saturate(1.18);
+  }
+ }
+}
+
+/* The WebGL reference places the title directly on a single, fading cover. */
+html[data-material=glass] .glassFeatureCopy{padding:0 0 clamp(25px,4.5vh,48px);max-width:min(44em,100%)}
+html[data-material=glass] .glassFeatureCopy h2{font-size:clamp(38px,5vw,64px);line-height:1.07;font-weight:650;margin:8px 0}
+html[data-material=glass] .featureFacts{color:#f3eaf4;font-size:13px}
+html[data-material=glass] .featureActions .featureDetail{color:#fff;background:#241c2aaa;border-color:#fffa;border-radius:22px;min-height:36px;padding-inline:13px}
+html[data-material=glass] .glassFeatureAction{background:#eadfcf;color:#291e24}
+html[data-material=glass] body:has(#managerView[hidden]):has(#libraryPage:not([hidden]) .glassFeature:not([hidden]))>.libraryScenery{
+ height:calc(61px + clamp(205px,21vw,285px));background-image:linear-gradient(to bottom,transparent 70%,var(--glass-page)),linear-gradient(90deg,#151423d9,transparent 85%),var(--library-artwork,none)
+}
+html[data-material=glass] .glassFeature{min-height:clamp(205px,21vw,285px)}
+html[data-material=glass] #libraryPage .atlasFilters{gap:4px}
+html[data-material=glass] #libraryPage .atlasFilters button:not(.officialGlass *){min-height:36px}
+html[data-material=glass] .atlasResumeArt{border-radius:10px}
+html[data-material=glass] #detail .filmHero .filmSummary h2{font-size:clamp(34px,4.5vw,60px);line-height:1.08}
+@media(min-width:1100px){
+ html[data-material=glass] body[data-video-layout=poster] #libraryPage #grid{grid-template-columns:repeat(6,minmax(0,1fr));gap:16px 13px}
+ html[data-material=glass] #libraryPage .movieCard .picture{border-radius:12px}
+}
+@media(max-width:750px){
+ html[data-material=glass] body:has(#managerView[hidden]):has(#libraryPage:not([hidden]) .glassFeature:not([hidden])) .atlasWord{
+  background:#191422d9;color:white;border-radius:20px;padding:4px 9px 4px 5px;font:650 16px/1.1 system-ui,sans-serif
+ }
+ html[data-material=glass][data-opaque-glass] .atlasBar .atlasWord{background:#241e2a!important;color:white}
+ html[data-material=glass] .atlasWord .atlasMark{width:22px;height:22px;font-size:16px;margin-right:5px}
+ html[data-material=glass] .glassFeature{min-height:201px}
+ html[data-material=glass] .glassFeatureCopy{padding:12px 0 28px}
+ html[data-material=glass] .glassFeatureCopy h2{font-size:38px}
+ html[data-material=glass] body:has(#managerView[hidden]):has(#libraryPage:not([hidden]) .glassFeature:not([hidden]))>.libraryScenery{height:259px;background-position:center,center,72% center}
+ html[data-material=glass] #libraryPage .movieCard .picture{border-radius:8px}
+ html[data-material=glass] #detail .filmHero .filmSummary h2{font-size:32px}
+}
+
+html[data-material=glass] #libraryPage .libraryShelfTools .atlasFilters{border-radius:22px;padding:3px;background:var(--glass-active)}
+html[data-material=glass] #libraryPage .libraryShelfTools .atlasFilters button:not(.officialGlass *){background:transparent;border-color:transparent}
+html[data-material=glass] #libraryPage .libraryShelfTools .atlasFilters button:not(.officialGlass *)[aria-pressed=true]{background:var(--glass-solid);color:var(--glass-text)}
+@media(max-width:750px){
+ html[data-material=glass] body:has(#managerView[hidden]) #libraryPage .atlasSearch{
+  box-sizing:border-box;position:fixed;z-index:31;inset:auto 12px max(10px,env(safe-area-inset-bottom)) auto;
+  width:48px;height:48px;overflow:hidden;margin:0;padding:0;border-radius:24px;background:var(--glass-base);border:1px solid var(--glass-edge)
+ }
+ html[data-material=glass] #libraryPage .atlasSearch > svg{position:absolute;left:14px;top:14px;width:20px;height:20px;pointer-events:none}
+ html[data-material=glass] #libraryPage .atlasSearch > input{position:relative;width:100%;height:100%;padding:0 0 0 46px;cursor:text}
+ html[data-material=glass] body:has(#managerView[hidden]) #libraryPage .atlasSearch:focus-within{width:calc(100% - 24px);box-shadow:0 3px 16px var(--glass-shade)}
+ html[data-material=glass] #libraryPage .libraryShelfTools .atlasFilters{gap:0}
+ html[data-material=glass] #libraryPage .libraryShelfTools .atlasFilters button:not(.officialGlass *){padding-inline:8px}
+}
+
+/* People and categories use artwork for exploration; operational views stay matte. */
+html[data-material=glass] #actorsGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:16px}
+html[data-material=glass] #actorsGrid .portraitCard{background:transparent;border-color:transparent;box-shadow:none}
+html[data-material=glass] #actorsGrid .actorPhoto{max-width:106px}
+html[data-material=glass] #categoriesPage .categoryGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:14px;border:0}
+html[data-material=glass] #categoriesPage .categoryCard{position:relative;overflow:hidden;background:var(--glass-solid);border:1px solid var(--glass-line);border-radius:12px}
+html[data-material=glass] #categoriesPage .categoryOpen{display:grid;gap:3px;text-align:start;width:100%;padding:0 0 10px}
+html[data-material=glass] #categoriesPage .categoryArt{width:100%;height:auto;aspect-ratio:16/9;border-radius:0}
+html[data-material=glass] #categoriesPage .categoryOpen :is(strong,small){margin:0;padding:0 10px;overflow-wrap:anywhere}
+html[data-material=glass] #categoriesPage .categoryStar{top:6px;right:6px;background:var(--glass-base)}
+html[data-material=glass] #managerView .managerBody{box-shadow:none;border-color:transparent;background:var(--glass-page)}
+html[data-material=glass] #managerView .managerBody :is(.settingsSection,.archiveBatch,.diskScope){color:var(--glass-text);background:var(--glass-solid);border:1px solid var(--glass-line);border-radius:12px}
+html[data-material=glass] #managerView .managerBody :is(input:not([type=checkbox]):not([type=radio]),select,textarea){background:var(--glass-solid);color:var(--glass-text)}
+html[data-material=glass] .managerHeader{background:var(--glass-page);border-bottom:1px solid var(--glass-line)}
+html[data-material=glass] #detail .dialogBody>.filmHero{margin-inline:calc(-1 * clamp(16px,2.5vw,36px))}
+html[data-material=glass] #detail .filmHero::before{background:linear-gradient(90deg,#151423da,transparent 84%),linear-gradient(to top,#151423dd,transparent 85%)}
+html[data-material=glass] .playbackStage:modal>header{background:#28222df0;color:white}
+html[data-material=glass] .playbackStage:modal>header button:not([data-appearance-settings]){border-radius:24px}
+@media(max-width:750px){
+ html[data-material=glass] #actorsGrid{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 8px}
+ html[data-material=glass] #actorsGrid .actorPhoto{max-width:82px}
+ html[data-material=glass] #categoriesPage .categoryGrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 8px}
+ html[data-material=glass] #detail .dialogBody>.filmHero{margin-inline:-16px}
+ html[data-material=glass] body dialog.playbackStage[open]:modal{inset:auto 0 max(8px,env(safe-area-inset-bottom));margin:0 auto;border-radius:18px}
+}
+
+/* Cover-led library and detail surfaces from the WebGL handoff (02 / 12). */
+html[data-material=glass] {
+ --optic-fill:rgba(246,240,245,.30);--optic-ink:#221e27;
+ --optic-rim:inset 0 1.5px 1px #fffe,inset 1px 0 2px #ffffff90,inset -1px -1.5px 2px #6d627f66,0 2px 8px #15122326;
+}
+html[data-material=glass][data-theme=dark]{--optic-fill:rgba(49,43,58,.42);--optic-ink:#fcf7ff}
+html[data-material=glass]:not([data-opaque-glass]) :is(.atlasTheme,.atlasBar .privacyToggle,.atlasFilters,#detail .dialogChrome > button,.glassFeatureAction,#detail .playback-actions button:not(.officialGlass *),#viewerAppearance){
+ background-color:var(--optic-fill);background-image:linear-gradient(155deg,#ffffff47,transparent 47%,#ffffff1a);
+ box-shadow:var(--optic-rim);border:1px solid #ffffff68;border-radius:999px;
+ -webkit-backdrop-filter:blur(7px) saturate(1.38);backdrop-filter:blur(7px) saturate(1.38);
+}
+html[data-material=glass]:not([data-opaque-glass]) #libraryPage .atlasSearch{border:1px solid #ffffff80;border-radius:32px;box-shadow:var(--optic-rim);background:color-mix(in srgb,var(--glass-base) 54%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(4px)}
+html[data-material=glass] #libraryPage .atlasSearch > input{background:transparent;color:var(--optic-ink)}
+html[data-material=glass]:not([data-opaque-glass]) .atlasTabs [aria-current=page]{background:color-mix(in srgb,var(--glass-solid) 61%,transparent);box-shadow:var(--optic-rim)}
+html[data-material=glass] :is(.glassFeatureCopy,.filmHero){overflow-wrap:anywhere}
+html[data-material=glass] .glassFeatureCopy{padding-bottom:clamp(26px,3.2vw,42px)}
+html[data-material=glass] .glassFeatureCopy h2{font-weight:600;letter-spacing:-.035em;margin:7px 0 6px}
+html[data-material=glass] .glassFeatureCopy .featureActions .featureDetail{background:transparent;border-color:transparent;box-shadow:none;color:white;text-shadow:0 1px 4px #191323}
+html[data-material=glass] .featureDetail::after{content:" ›"}
+html[data-material=glass]:not([data-opaque-glass]) :is(.glassFeatureCopy .glassFeatureAction,#detail .filmHero .playback-actions .accent){color:#261d23;background-color:#efdfcbd9;box-shadow:var(--optic-rim);padding-inline:18px}
+html[data-material=glass] #libraryPage .libraryShelfTools{margin:6px 0 9px;gap:6px;align-items:center}
+html[data-material=glass] #libraryPage .libraryShelfTools .atlasFilters{margin:0}
+html[data-material=glass] #libraryPage:has(.glassFeature:not([hidden])) #topPagination{display:none}
+html[data-material=glass] #libraryPage .movieMeta{font-size:12px}
+html[data-material=glass] #detail::backdrop{background:transparent;backdrop-filter:none}
+html[data-material=glass] #detail[open]{border:0;background:var(--glass-page)}
+html[data-material=glass] #detail>.dialogChrome{position:absolute;inset:0 0 auto;z-index:5;margin:0;padding:10px clamp(12px,2vw,28px);width:100%;max-width:100%;min-height:52px;display:flex;align-items:center;gap:6px;border:0;pointer-events:none;background:transparent;box-shadow:none;backdrop-filter:none}
+html[data-material=glass] #detail>.dialogChrome > button{pointer-events:auto;margin:0;min-height:40px;position:static;color:#17131e;background-color:#e8e2e9c9}
+html[data-material=glass] #detail>.dialogChrome #heading{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
+html[data-material=glass] #detail>.dialogChrome .close{display:inline-flex;order:-1;margin-right:auto;gap:6px;align-items:center;width:auto;padding:0 12px;float:none}
+html[data-material=glass] #detail>.dialogChrome .close svg{display:none}
+html[data-material=glass] #detail>.dialogChrome .glassReturnLabel{display:inline}
+html[data-material=glass] .glassReturnLabel::before{content:"‹ ";font-size:1.25em}
+html[data-material=glass] #detail .dialogBody{padding-top:0;scroll-padding-top:60px}
+html[data-material=glass] #detail .dialogBody>.filmHero{
+ display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;gap:6px;min-height:clamp(425px,65vh,590px);padding:82px clamp(18px,2.5vw,36px) 34px;
+}
+html[data-material=glass] #detail .filmHero::before{background:linear-gradient(90deg,#151727d9,transparent 85%),linear-gradient(0deg,#171522ab,transparent 58%)}
+html[data-material=glass] #detail .filmPoster #coverPreview{object-position:center 40%}
+html[data-material=glass] #detail .filmHero .filmSummary h2{font-size:clamp(38px,5vw,64px);font-weight:600;letter-spacing:-.035em;margin:6px 0;line-height:1.07}
+html[data-material=glass] #detail .glassSeriesLine{display:block;font-size:13px;font-weight:600;color:#efcede}
+html[data-material=glass] #detail .glassSynopsis{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;max-width:54ch;margin:8px 0 0;line-height:1.5;color:white}
+html[data-material=glass] #detail .filmHero .atlasFacts{width:auto;max-width:100%;padding:0}
+html[data-material=glass] #detail .atlasFacts h3{display:none}
+html[data-material=glass] #detail .filmCredits{margin:2px 0;font-size:13px}
+html[data-material=glass] #detail .filmHero .filmCredits dd button[data-kind]{background:transparent;border:0;border-radius:0;color:white;padding:2px 4px;text-decoration:underline;text-decoration-color:#ffffff60;text-underline-offset:4px}
+html[data-material=glass] #detail .filmHero .playback-actions{margin:2px 0 0;max-width:100%;gap:6px}
+html[data-material=glass] #detail .dialogBody>.dialogTools{padding:13px 0;margin:0;border:0;border-radius:0;background:transparent}
+html[data-material=glass] #detail .glassVersionHeading{display:block;margin:0 0 8px;font-size:20px}
+html[data-material=glass] #detail .moviePartButtons{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(160px,42%),1fr));gap:10px;max-width:650px}
+html[data-material=glass] #detail #partPicker .moviePartButton{display:flex;flex-direction:column;align-items:stretch;gap:4px;border:0;padding:0 0 6px;background:transparent;color:var(--glass-text);text-align:left;border-radius:8px}
+html[data-material=glass] #detail .moviePartThumbnail{width:100%;height:auto;aspect-ratio:16/9;border-radius:8px}
+html[data-material=glass] #detail .moviePartButton[aria-current=true] .moviePartThumbnail{outline:2px solid var(--glass-accent);outline-offset:-2px}
+html[data-material=glass] #detail .movieDetailPager:has(button:first-of-type:disabled):has(button:last-of-type:disabled){display:none}
+@media(min-width:751px){
+ html[data-material=glass] body:has(#managerView[hidden]) #libraryPage .atlasSearch{left:auto;right:clamp(166px,14vw,210px);width:clamp(190px,23vw,325px);transform:none}
+}
+@media(max-width:750px){
+ html[data-material=glass] #libraryPage .libraryShelfTools{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;margin:5px 0 10px}
+ html[data-material=glass] #libraryPage .libraryShelfTools .libraryHeader{display:contents}
+ html[data-material=glass] #libraryPage .libraryShelfTools .atlasFilters{grid-row:1;grid-column:2;align-self:center;flex-wrap:wrap;justify-content:flex-end;max-width:65vw}
+ html[data-material=glass] #libraryPage .libraryShelfTools .atlasFilters button:not(.officialGlass *){min-height:34px;padding:3px 6px}
+ html[data-material=glass] #libraryPage .libraryShelfTools #pageTitle{font-size:20px}
+ html[data-material=glass] #detail .dialogBody>.filmHero{min-height:min(65dvh,560px);padding:74px 15px 32px}
+ html[data-material=glass] #detail .filmHero .filmSummary h2{font-size:36px}
+ html[data-material=glass] #detail>.dialogChrome{padding-top:max(8px,env(safe-area-inset-top))}
+ html[data-material=glass] #detail .filmHero .playback-actions button:not(.officialGlass *){min-height:42px}
+}
+@media(prefers-reduced-transparency:reduce),(forced-colors:active){html[data-material=glass] #detail>.dialogChrome > button{background:var(--glass-solid);color:var(--glass-text)}}
+html[data-material=glass][data-opaque-glass] #detail>.dialogChrome > button{background:var(--glass-solid);color:var(--glass-text)}
+html[data-material=glass] #libraryPage #grid>.atlasResume{grid-column:1/-1;margin:10px 0}
+html[data-material=glass] #detail[open]>.dialogChrome:not([hidden]){background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none}
+html[data-material=glass] #detail[open]>.dialogChrome:not([hidden]) > button{background-color:#f1e8ef8c;backdrop-filter:blur(4px)}
+html[data-material=glass][data-opaque-glass] #detail[open]>.dialogChrome:not([hidden]) > button{background:var(--glass-solid);color:var(--glass-text);backdrop-filter:none}
+html[data-material=glass] #libraryPage .glassFeature{min-height:clamp(190px,18vw,255px)}
+html[data-material=glass] body:has(#managerView[hidden]):has(#libraryPage:not([hidden]) .glassFeature:not([hidden]))>.libraryScenery{height:calc(70px + clamp(190px,18vw,255px))}
+@media(min-width:751px){
+ html[data-material=glass] body:has(#managerView[hidden]):has(#libraryPage:not([hidden])) #libraryPage .atlasSearch{left:auto;right:clamp(226px,18.5vw,255px);transform:none}
+}
+@media(max-width:750px){
+ html[data-material=glass] #libraryPage:has(.glassFeature:not([hidden])) .libraryShelfTools{grid-template-columns:minmax(46px,1fr) auto auto;gap:3px}
+ html[data-material=glass] #libraryPage:has(.glassFeature:not([hidden])) .libraryActions{grid-column:3;grid-row:1;min-width:0;width:auto;margin:0}
+ html[data-material=glass] #libraryPage:has(.glassFeature:not([hidden])) #viewMenu>summary{list-style:none;font-size:0;padding:4px 8px;min-height:36px;min-width:32px;border-radius:50%}
+ html[data-material=glass] #libraryPage:has(.glassFeature:not([hidden])) #viewMenu>summary::after{content:"···";font-size:17px}
+ html[data-material=glass] #libraryPage .glassFeature{min-height:180px}
+ html[data-material=glass] body:has(#managerView[hidden]):has(#libraryPage:not([hidden]) .glassFeature:not([hidden]))>.libraryScenery{height:245px}
+}
+
+html[data-material=glass] #detail .filmPoster .atlasSceneLink{top:70px;right:16px;bottom:auto;left:auto}
+html[data-material=glass] #detail .moviePartButtons{grid-template-columns:repeat(auto-fill,minmax(min(170px,46%),1fr))}
+html[data-material=glass] #detail .glassSinglePart{max-width:225px;grid-template-columns:1fr}
+html[data-material=glass] #detail .filmHero>.filmSummary{max-width:min(100%,600px)}
+html[data-material=glass] #detail .filmHero .filmSummary #filmSummary h2{font-size:clamp(38px,5vw,64px)}
+
+html[data-material=glass] #detail .glassVersionChoices{display:flex;flex-wrap:wrap;gap:3px;align-items:center;padding:3px;width:fit-content;border-radius:28px;background:var(--glass-active);box-shadow:inset 0 1px 3px var(--glass-shade)}
+html[data-material=glass] #detail .glassVersionChoices > button{min-height:36px;border:0;border-radius:24px;padding:4px 14px;background:transparent;color:var(--glass-text)}
+html[data-material=glass] #detail .glassVersionChoices > button[aria-pressed=true]{background:var(--glass-solid);box-shadow:var(--optic-rim)}
+html[data-material=glass] #detail #versionPicker:has(.glassVersionChoices)>label{display:none}
+html[data-material=glass] #detail #versionPicker:has(.glassVersionChoices){display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+html[data-material=glass] #detail #versionPicker>.versionComparison[open]{flex-basis:100%}
+
+/* The hero samples one artwork plane across the entire viewport, including the rail. */
+html[data-material=glass] #libraryPage .glassFeature>img{opacity:0;object-fit:contain}
+html[data-material=glass] .glassFeature .glassFeatureCopy{max-width:56%}
+html[data-material=glass] body:has(#managerView[hidden]):has(#libraryPage:not([hidden]) .glassFeature:not([hidden]))>.libraryScenery{
+ background-color:#171524;
+ height:var(--library-hero-height,clamp(260px,26vw,350px));
+ background-image:linear-gradient(0deg,var(--glass-page),transparent 18%),linear-gradient(90deg,#100e19e8 0%,#171525b5 27%,#17162740 56%,transparent 85%),linear-gradient(180deg,#0e0c184d,transparent 32%),var(--library-artwork,none);
+ background-repeat:no-repeat;background-size:100% 100%,100% 100%,100% 100%,cover;background-position:center,center,center,70% 54%
+}
+html[data-material=glass] #detail .filmHero .filmPoster{inset:65px 16px 28px auto;width:50%;height:calc(100% - 93px);z-index:0;background:transparent}
+html[data-material=glass] #detail .filmPoster #coverPreview,html[data-material=glass] #detail .filmPoster .cinemaBackdrop{object-fit:contain;object-position:right center;background:transparent!important}
+html[data-material=glass] #detail .filmPoster .atlasSceneLink{top:auto;right:0;bottom:-1px}
+html[data-material=glass] #detail .filmHero>:is(.filmSummary,.atlasFacts,.playback-actions){max-width:46%}
+html[data-material=glass] #libraryPage .movieCard .picture>img,html:not([data-material=glass]) #libraryPage .movieCard .picture>img{object-fit:contain;background:var(--panel)}
+html[data-material=glass] .officialGlass{display:inline-flex;position:relative;align-items:center;min-width:0;vertical-align:middle}
+html[data-material=glass] [data-official-original]{display:none!important}
+html[data-material=glass] .atlasFilters:has(.officialGlass){background:transparent!important;backdrop-filter:none;box-shadow:none}
+@media(max-width:750px){
+ html[data-material=glass] #detail .dialogBody>.filmHero{padding-top:calc(65px + clamp(132px,41vw,195px));min-height:0}
+ html[data-material=glass] #detail .filmHero .filmPoster{inset:56px 15px auto;width:calc(100% - 30px);height:clamp(132px,41vw,195px)}
+ html[data-material=glass] #detail .filmPoster #coverPreview,html[data-material=glass] #detail .filmPoster .cinemaBackdrop{object-position:center}
+ html[data-material=glass] #detail .filmHero>:is(.filmSummary,.atlasFacts,.playback-actions){max-width:100%}
+ html[data-material=glass] .glassFeature .glassFeatureCopy{max-width:52%}
+ html[data-material=glass] #libraryPage .glassFeature>img{width:45%}
+}
+
+html[data-material=glass] #grid .atlasResumeCard{display:grid;grid-template-columns:minmax(0,44%) minmax(0,1fr);align-items:center;gap:9px}
+html[data-material=glass] #grid .atlasResumeArt{aspect-ratio:1.74;min-width:0}
+html[data-material=glass] #grid .atlasResumeCaption{position:static;min-width:0;padding:0;background:transparent;color:var(--glass-text)}
+html[data-material=glass] #grid .atlasResumeCaption strong{font-size:13px}
+html[data-material=glass] #grid .atlasResumePlay{display:none}
+
+@media(max-width:750px){
+ html[data-material=glass] #libraryPage .libraryShelfTools,
+ html[data-material=glass] #libraryPage:has(.glassFeature:not([hidden])) .libraryShelfTools{grid-template-columns:minmax(0,1fr) auto}
+ html[data-material=glass] #libraryPage .libraryShelfTools .atlasFilters{grid-row:2;grid-column:1/-1;max-width:none;justify-content:flex-start;justify-self:start}
+ html[data-material=glass] #libraryPage .glassFeature .glassFeatureCopy{max-width:100%}
+ html[data-material=glass] #libraryPage .glassFeature h2{max-width:82%;text-wrap:balance}
+ html[data-material=glass] #libraryPage .glassFeatureCopy .featureActions{flex-wrap:wrap;width:100%}
+ html[data-material=glass] #libraryPage .glassFeatureCopy .featureDetail{background:#241c2ac9;color:white}
+}
+
+/* The navigation and form control surfaces sit over the shared artwork plane. */
+html[data-material=glass] [data-control=topTools]{margin-inline-start:auto}
+html[data-material=glass] #detail>.dialogChrome>.officialGlass{pointer-events:auto}
+html[data-material=glass] [data-control=back]{order:-1;margin-right:auto}
+html[data-material=glass] .atlasSearch:has([data-control=search]){display:block!important;padding:0!important;border:0!important;background:transparent!important;box-shadow:none!important;backdrop-filter:none!important;overflow:visible;color:var(--glass-text);z-index:41}
+html[data-material=glass] .atlasSearch:has([data-control=search])>svg{display:none}
+html[data-material=glass] .atlasSearch [data-control=search], html[data-material=glass] .cinemaSearch{display:block;width:100%}
+html[data-material=glass] .atlasSearch [data-control=search]>span{display:block}
+html[data-material=glass] .atlasSearch [data-control=search]>span>button{width:100%;justify-content:flex-start}
+html[data-material=glass] .cinemaSearch [role=listbox]{max-height:min(48dvh,380px);overflow-y:auto}
+html[data-material=glass] .cinemaFilterActions{display:flex;justify-content:flex-end;align-items:center;gap:6px}
+html[data-material=glass] #appearanceDialog:has([data-control=appearance]){width:min(28rem,calc(100vw - 2rem));height:min(32rem,calc(100dvh - 2rem));margin:auto;background:transparent;border:0;box-shadow:none;overflow:visible}
+html[data-material=glass] #appearanceDialog [data-control=appearance]{display:block;position:absolute;inset:0}
+html[data-material=glass] .cinemaPrefs{min-height:0;overflow:auto}
+html[data-material=glass] #appearanceDialog .cinemaPrefs .dialogBody{padding:8px 2px;background:transparent}
+@media(min-width:751px){
+ html[data-material=glass] #detail .filmHero .filmPoster{inset:0;width:100%;height:100%;border:0}
+ html[data-material=glass] #detail .filmPoster #coverPreview{mask-image:linear-gradient(90deg,transparent 14%,#000 59%);border-radius:0}
+ html[data-material=glass] #detail .filmPoster::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(0deg,var(--glass-page),transparent 18%)}
+ html[data-material=glass] #detail .filmPoster .atlasSceneLink{z-index:2;right:16px;bottom:15px}
+ html[data-material=glass] body:has(#managerView[hidden]):has(#libraryPage:not([hidden])) #libraryPage .atlasSearch:has([data-control=search]){right:135px;top:8px;width:clamp(210px,24vw,360px)}
+}
+@media(max-width:750px){
+ html[data-material=glass] .atlasSearch:has([data-control=search]) .searchCaption{display:none}
+ html[data-material=glass] #libraryPage .atlasSearch [data-control=search]>span>button{justify-content:center}
+ html[data-material=glass] body:has(#managerView[hidden]) #libraryPage .atlasSearch:has(.cinemaSearch){left:12px;right:12px;top:calc(60px + env(safe-area-inset-top,0px));bottom:auto;width:auto;position:fixed;transform:none;z-index:60}
+}
+
+html[data-material=glass] #detail .dialogTools:has(.glassVersionChoices){
+ display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 12px
+}
+html[data-material=glass] #detail .dialogTools:has(.glassVersionChoices)>.glassVersionHeading{grid-row:1;grid-column:1;margin:0}
+html[data-material=glass] #detail .dialogTools #versionPicker:has(.glassVersionChoices){display:contents}
+html[data-material=glass] #detail .glassVersionChoices{grid-row:1;grid-column:2;justify-self:end}
+html[data-material=glass] #detail .dialogTools:has(.glassVersionChoices) #partPicker,
+html[data-material=glass] #detail #versionPicker .versionComparison{grid-column:1/-1}
+html[data-material=glass] #detail #versionPicker:has(.glassVersionChoices)>button{justify-self:start}
+@media(max-width:750px){
+ html[data-material=glass] #libraryPage .glassFeature .glassFeatureCopy{width:100%}
+ html[data-material=glass] #libraryPage:has(.glassFeature:not([hidden])) .libraryActions{grid-column:2}
+ html[data-material=glass] #detail .filmHero .filmPoster{inset:0 0 auto;width:100%;height:clamp(180px,57vw,285px);border:0}
+ html[data-material=glass] #detail .filmPoster #coverPreview{object-position:center;mask-image:linear-gradient(to bottom,#000 72%,transparent);border-radius:0}
+ html[data-material=glass] #detail .filmPoster .atlasSceneLink{right:10px;bottom:10px}
+ html[data-material=glass] #detail .dialogBody>.filmHero{padding-top:clamp(192px,59vw,295px)}
+ html[data-material=glass] body:has(.managerBody[data-route="organization-skip"]) .atlasTabs{display:none}
+}
+
+html[data-material=glass] body[data-cover-shape=portrait]:has(#managerView[hidden]):has(#libraryPage:not([hidden]) .glassFeature:not([hidden]))>.libraryScenery{
+ background-image:linear-gradient(90deg,#171422cf,transparent 82%),var(--library-artwork),linear-gradient(90deg,#201d2bea,#262330bb),var(--library-artwork);
+ background-position:center,84% center,center,center;background-size:100% 100%,auto 100%,100% 100%,cover
+}
+html[data-material=glass] #libraryPage .glassFeature{min-height:clamp(195px,18.4vw,262px)}
+html[data-material=glass] body:has(#managerView[hidden]):has(#libraryPage:not([hidden]) .glassFeature:not([hidden])) .atlasBar{background:transparent;backdrop-filter:none}
+html[data-material=glass] #libraryPage .glassFeatureCopy{padding-bottom:40px}
+html[data-material=glass] #libraryPage .glassFeatureCopy .featureDetail{color:white;background:#241d2eab}
+html[data-material=glass] #libraryPage .glassFeature h2.longFilmTitle,
+html[data-material=glass] #detail .filmHero .filmSummary #filmSummary h2.longFilmTitle{
+ font-size:clamp(28px,2.65vw,42px);line-height:1.18;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
+}
+html[data-material=glass] #detail .filmHero .filmSummary #filmSummary h2.longFilmTitle.showFullTitle{-webkit-line-clamp:unset;display:block}
+html[data-material=glass] #detail #filmSummary .filmTitleToggle{font-size:13px;min-height:26px;border:0;border-radius:5px;color:#fff;background:#201c29bb}
+html[data-material=glass] #detail .filmActionButtons{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+html[data-material=glass] #detail .filmHero .playback-actions{display:flex;flex-wrap:wrap;max-width:100%}
+html[data-material=glass] #detail .filmPoster{overflow:hidden;isolation:isolate}
+@media(min-width:751px){
+ html[data-material=glass]:not(.privacyMode) #detail .filmPoster:has(#coverPreview:not([style*="display: none"]))::before{
+  content:"";position:absolute;inset:-32px;z-index:-1;background:var(--detail-cover,none) center/cover no-repeat;filter:blur(26px) brightness(.46)
+ }
+ html[data-material=glass] #detail .filmPoster #coverPreview{
+  position:absolute;inset:0 0 0 auto;width:auto!important;max-width:85%;height:100%;object-fit:contain;object-position:right center;
+  mask-image:linear-gradient(90deg,transparent 0%,#000 22%);border-radius:0
+ }
+ html[data-material=glass] #detail .filmPoster::after{
+  background:linear-gradient(90deg,#171521e8 0%,#171521b8 35%,transparent 72%)
+ }
+ html[data-material=glass] #detail .filmHero>.filmSummary{max-width:min(64%,820px)}
+}
+html[data-material=glass][data-theme=light] #appearanceDialog .cinemaAppearancePane{background-color:rgb(251 249 247 / .88);color:#251f29}
+html[data-material=glass][data-theme=light] #appearanceDialog .cinemaPrefs :is(legend,label){color:#322c34}
+html[data-material=glass][data-theme=light] #appearanceDialog .cinemaPrefs label:has(:checked){background:#ede5ef;border-color:#88748e;color:#37223d}
+html[data-material=glass][data-theme=light] #appearanceDialog .cinemaPrefs fieldset{border:0}
+html.privacyMode #detail .filmPoster::before,html.privacyMode #detail .filmPoster::after{content:none}
+@media(max-width:750px){
+ html[data-material=glass] body:has(#managerView[hidden]):has(#libraryPage:not([hidden]) .glassFeature:not([hidden]))>.libraryScenery{background-position:center,center,center,77% 50%}
+ html[data-material=glass] body[data-cover-shape=portrait]:has(#managerView[hidden]):has(#libraryPage:not([hidden]) .glassFeature:not([hidden]))>.libraryScenery{background-position:center,right center,center,center}
+ html[data-material=glass] #libraryPage .glassFeature{min-height:190px}
+ html[data-material=glass] #detail .filmHero .playback-actions{gap:8px}
+}
+
+
+html[data-material=glass] #detail .filmHero>:is(.filmSummary,.atlasFacts,.playback-actions){position:relative;z-index:1}
+html[data-material=glass] #detail .filmPoster{pointer-events:none}
+html[data-material=glass] #detail .filmPoster .atlasSceneLink{pointer-events:auto}
+@media(min-width:751px){
+ html[data-material=glass] body:has(#managerView[hidden]) #libraryPage .atlasSearch{position:fixed;z-index:41}
+}
+html[data-material=glass] #detail[open]{overflow:hidden}
+html[data-material=glass] #detail[open]>.dialogBody{min-height:0;overflow-y:auto;overscroll-behavior:contain}
+
+html[data-material=glass] aside [data-control^=rail-]{display:block;width:100%}
+html[data-material=glass] aside .cinemaRailTabs [role=radiogroup]{display:flex;flex-flow:column nowrap;align-items:stretch;width:100%;gap:3px;border-radius:18px;padding:3px;box-sizing:border-box}
+html[data-material=glass] aside .cinemaRailTabs [role=radio]{display:flex;justify-content:flex-start;width:100%;margin:0;padding:7px 12px;border:0;box-shadow:none;background:transparent;color:var(--glass-text);text-align:left}
+html[data-material=glass] aside .cinemaRailTabs [aria-checked=true]{font-weight:700}
+html[data-material=glass] body:has(#managerView[hidden]):has(#libraryPage:not([hidden]) .glassFeature:not([hidden]))>.libraryScenery{display:block}
+.libraryScenery{display:none}
+html.privacyMode body>.libraryScenery{display:none!important}
+
+html[data-material=glass] :is(.glassFeature,.filmHero) :is([data-control=home],[data-control=play],[data-control=filmTools]) button[data-glass-host]{
+ color:white!important;text-shadow:0 1px 3px #121020,0 0 5px #14121e
+}
+html[data-material=glass] .cinemaSectionTabs{min-width:0;max-width:100%;overflow-x:auto}
+html[data-material=glass] .cinemaSectionTabs [role=radiogroup]{max-width:none}
+html[data-material=glass] .cinemaSectionTabs [role=radio]{background:transparent;border:0}
+
+
+html[data-material=glass] aside .cinemaRailTabs [role=radiogroup]{background:transparent;box-sizing:border-box;max-width:100%;min-width:0}
+html[data-material=glass] aside .cinemaRailTabs [role=radio]{box-sizing:border-box;min-width:0;max-width:100%;font-weight:500}
+html[data-material=glass] aside .cinemaRailTabs [aria-checked=true]{font-weight:650}
+html[data-material=glass] body>aside{overflow-x:hidden}
+.railGlyph svg{width:18px;height:18px}
+html[data-material=glass] #managerView .managerNav{max-width:100%;box-sizing:border-box;overflow:visible;flex-wrap:wrap;background:transparent;box-shadow:none;border:0}
+html[data-material=glass] #managerView .managerNav button[aria-current=page]{background:var(--glass-active);color:var(--glass-accent);box-shadow:none}
+html[data-material=glass] #managerView .managerHeader{background:transparent;box-shadow:none;padding-top:16px}
+html[data-material=glass] #managerView .managerBody .settingsSection{padding:clamp(12px,2vw,22px);box-sizing:border-box}
+html[data-material=glass] .cardTopFlags{flex-wrap:wrap;justify-content:flex-end;max-width:calc(100% - 12px)}
+html[data-material=glass] .cardTopFlags>span{white-space:nowrap;flex:none;line-height:1.4}
+html[data-material=glass] :is(.movieCard>.info,#items>.card>.label){position:relative;isolation:isolate}
+/* Keep metadata clear of the glass edge before, during and after hover. */
+html[data-material=glass] #libraryPage .movieCard>.info,
+html[data-material=glass] #items>.card>.label{padding:10px clamp(10px,1vw,14px) 12px;border-radius:0 0 10px 10px;box-sizing:border-box}
+
+
+html[data-material=glass] #libraryPage .librarySearchButton{display:flex;align-items:center;gap:8px;min-height:36px;padding:0 14px;border:1px solid var(--glass-line);border-radius:24px;background:var(--glass-solid);color:var(--glass-text);font:inherit;text-shadow:none;box-shadow:none}
+html[data-material=glass] .atlasSearch .cinemaSearch{background:var(--glass-solid);border-radius:24px;color:var(--glass-text)}
+html[data-material=glass] #libraryPage .cinemaSearch input{padding:0;margin:0;border:0;box-shadow:none;background:transparent;color:var(--glass-text)}
+/* The library's .grid sets poster-sized tracks. Search shortcuts need one centered icon. */
+html[data-material=glass] .cinemaSearch [data-glass-drop],
+html[data-material=glass] .cinemaSearch [data-glass-drop]>.grid{display:flex;align-items:center;justify-content:center;padding:0;gap:0}
+html[data-material=glass] #libraryPage .cinemaSearch input:focus-visible{outline:none}
+html[data-material=glass] .cinemaSearch [data-glass-host]:has(input:focus-visible){outline:2px solid var(--glass-accent);outline-offset:2px}
+html[data-material=glass] #libraryPage .cinemaSearch input::placeholder{color:var(--glass-muted);opacity:1}
+
+html[data-material=glass] #libraryPage .toolbarMenuItems{background:var(--glass-solid);color:var(--glass-text);isolation:isolate;backdrop-filter:none}
+html[data-material=glass] #managerView .managementDestinations{max-width:64rem;grid-template-columns:repeat(auto-fit,minmax(min(15rem,100%),1fr))}
+html[data-material=glass] #managerView .managementDestinations button{background:var(--glass-solid);color:var(--glass-text);border:1px solid var(--glass-line);box-shadow:none}
+html[data-material=glass] #managerView .managementDestinations button:hover{background:var(--glass-active)}
+
+html[data-material=glass] #viewMenu .toolbarMenuItems{box-sizing:border-box;max-height:var(--menu-room,55dvh);overflow-y:auto;overscroll-behavior:contain}
+html[data-material=glass] #viewMenu[data-open-above] .toolbarMenuItems{top:auto;bottom:calc(100% + 6px)}
+
+/* The rail is one floating surface. Its links and the library content are ordinary DOM. */
+html[data-material=glass] aside .cinemaRailTabs [role=radiogroup]{gap:2px;padding:0;background:none}
+html[data-material=glass] aside .cinemaRailTabs [role=radio]{
+ align-items:center;gap:10px;min-height:36px;padding:7px 10px;border-radius:9px;
+ font:500 14px/1.3 system-ui,sans-serif;color:var(--glass-text);text-shadow:none
+}
+html[data-material=glass] aside .railGlyph{display:inline-flex;flex:none;width:18px;align-items:center;justify-content:center}
+html[data-material=glass] aside .railGlyph svg{width:17px;height:17px;color:currentColor}
+html[data-material=glass] aside .cinemaRailTabs [role=radio]:hover{background:color-mix(in srgb,var(--glass-text) 9%,transparent)}
+html[data-material=glass] aside .cinemaRailTabs [aria-checked=true]{background:var(--glass-active);color:var(--glass-text);font-weight:700;box-shadow:inset 3px 0 var(--glass-accent)}
+html[data-material=glass] aside .cinemaRailTabs button:focus-visible{outline:2px solid var(--glass-accent);outline-offset:-2px}
+html[data-material=glass] .cinemaShellAction,
+html[data-material=glass] #detail .playback-actions .cinemaSecondaryAction,
+html[data-material=glass] :is(#detail .playback-actions,.glassFeatureCopy) .cinemaPrimaryAction{
+ display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:40px;
+ padding:0 14px;border-radius:20px;border:1px solid transparent;font:600 14px/1.25 system-ui,sans-serif;
+ box-shadow:none;text-shadow:none;backdrop-filter:none
+}
+html[data-material=glass] .cinemaShellAction{background:var(--glass-solid);border-color:var(--glass-line);color:var(--glass-text)}
+html[data-material=glass] :is(.cinemaShellAction,.cinemaSecondaryAction) svg{height:17px;width:17px}
+html[data-material=glass] #detail .playback-actions .cinemaSecondaryAction{background:#272532;color:#fff;border-color:#ffffff55}
+html[data-material=glass] :is(#detail .playback-actions,.glassFeatureCopy) .cinemaPrimaryAction{background:#faf7fc;color:#231c29}
+html[data-material=glass] #libraryPage .movieCard .picture>img{object-fit:cover;object-position:center}
+html[data-material=glass] body[data-video-layout=landscape] #libraryPage .movieCard .picture>img{object-fit:contain}
+html[data-material=glass] #libraryPage .glassFeatureCopy{text-shadow:0 1px 5px #14101b88}
+html[data-material=glass] #libraryPage .glassFeatureCopy .featureDetail{background:#292532;color:#fff;box-shadow:none}
+html[data-material=glass] #libraryPage .glassFeature{min-height:clamp(230px,21vw,280px)}
+html[data-material=glass] #libraryPage .glassFeatureCopy{padding-bottom:24px}
+html[data-material=glass] body:not([data-cover-shape=portrait]):has(#managerView[hidden]):has(#libraryPage:not([hidden]) .glassFeature:not([hidden]))>.libraryScenery{
+ background-image:linear-gradient(90deg,#18142024,#191422ad 22%,#19142296 40%,transparent 78%),var(--library-artwork,none);
+ background-size:100% 100%,cover;background-position:center,70% 54%
+}
+@media(min-width:751px){
+ html[data-material=glass]:not(.privacyMode) #detail .filmPoster:has(#coverPreview:not([style*="display: none"]))::before{
+  inset:0;filter:none;background:linear-gradient(90deg,#171422c9,#17142285 55%,transparent),var(--detail-cover,none) center/cover no-repeat
+ }
+ html[data-material=glass] #detail .filmPoster #coverPreview{mask-image:linear-gradient(90deg,transparent,#000 28%);max-width:80%}
+}
+@media(max-width:750px){
+ html[data-material=glass] .railToggleLabel{display:none}
+ html[data-material=glass] .cinemaShellAction{min-width:40px;padding-inline:10px}
+ html[data-material=glass] #libraryPage .glassFeature{min-height:206px}
+ html[data-material=glass] #libraryPage .glassFeature .glassFeatureCopy{max-width:94%;padding-bottom:20px}
+ html[data-material=glass] body:not([data-cover-shape=portrait]):has(#managerView[hidden]):has(#libraryPage:not([hidden]) .glassFeature:not([hidden]))>.libraryScenery{
+  background-image:linear-gradient(0deg,#191422e0,transparent 78%),var(--library-artwork,none);
+  background-position:center,77% center;background-size:100% 100%,cover
+ }
+}
+
+html[data-material=glass] body:has(#managerView[hidden]):has(#libraryPage:not([hidden]) .glassFeature:not([hidden])) .atlasBar[data-past-cover]{
+ background:var(--glass-solid);border-bottom:1px solid var(--glass-line)
+}
+
+/* A single cover-coloured sheet in both scroll contexts. The image fades inside
+   the rail; the film artwork itself has a clean edge in either colour scheme. */
+html[data-material=glass] body:has(> #managerView)>aside{
+ isolation:isolate;background:var(--glass-base);color:var(--glass-text);
+ box-shadow:0 2px 9px #100b1c12;border-color:color-mix(in srgb,var(--glass-text) 14%,transparent);
+ -webkit-backdrop-filter:none;backdrop-filter:none
+}
+html[data-material=glass]:not(.privacyMode):not([data-opaque-glass]) body>aside[data-cover-tint]::before{
+ content:"";position:absolute;top:0;inset-inline:-16px;height:var(--rail-reach);z-index:-1;
+ transform:translateY(var(--rail-offset));pointer-events:none;background:var(--rail-image) 64% center/cover no-repeat;
+ filter:blur(15px);opacity:.47;mask-image:linear-gradient(#000 0%,#000b 44%,transparent 100%)
+}
+html[data-material=glass][data-theme=dark] aside[data-cover-tint]::before{opacity:.53}
+@media(max-width:750px){
+ html[data-material=glass] #detail .filmPoster #coverPreview{mask-image:none}
+ html[data-material=glass]:not([data-opaque-glass]) body:has(> #libraryPage,> main #libraryPage) .atlasTabs{
+  background:color-mix(in srgb,var(--glass-base) 87%,transparent);
+  box-shadow:0 2px 5px #100b1c18,inset 0 0 0 1px color-mix(in srgb,var(--glass-text) 12%,transparent);
+  border:0;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)
+ }
+}
+@media(update:slow),(prefers-reduced-transparency:reduce),(forced-colors:active){
+ html[data-material=glass] body>aside[data-cover-tint]::before{display:none}
+ html[data-material=glass]:not([data-opaque-glass]) body:has(main #libraryPage) .atlasTabs{backdrop-filter:none;background:var(--glass-base)}
+}
+
+/* The rail belongs to the application shell. Only the active view can paint behind it. */
+html[data-material=glass] body:has(#libraryPage)>.atlasBar{box-shadow:none}
+html[data-material=glass]:has(body>#detail[data-workspace][open]){overflow:hidden;scrollbar-gutter:stable}
+html[data-material=glass] body:has(>#detail[data-workspace][open])>:is(main,.atlasBar,.libraryScenery,.atlasTabs,#managerView){
+ visibility:hidden;opacity:0;pointer-events:none
+}
+html[data-material=glass] body>#detail[data-workspace][open]{background:var(--glass-page);box-sizing:border-box}
+html[data-material=glass] #detail[open]>.dialogChrome{box-sizing:border-box}
+html[data-material=glass] #detail[open]>.dialogChrome>button.detailRailToggle{
+ display:inline-grid!important;place-items:center;order:-2;flex:0 0 40px;height:40px;padding:0;
+ background:var(--glass-solid);color:var(--glass-text);border:1px solid var(--glass-line);border-radius:10px
+}
+html[data-material=glass] body>aside .glassRailGlyph{display:block!important;width:18px;height:18px}
+html[data-material=glass] body>aside nav>.navLabel{display:block!important;color:var(--glass-muted);font-size:12px;font-weight:600;line-height:18px;margin:14px 8px 5px;padding:0}
+html[data-material=glass] body>aside .cinemaRailTabs [role=radio]{align-items:center;gap:8px}
+html[data-material=glass] .railGlyph{display:grid;place-items:center;flex:0 0 18px;width:18px}
+html[data-material=glass] :is(.dockDestinations button,.dockSearch,.detailRailToggle,.cinemaRailTabs button,.searchScopes button):focus-visible{outline:2px solid var(--glass-accent);outline-offset:-2px}
+html[data-material=glass].privacyMode #libraryPage .glassFeature{visibility:visible;background:var(--glass-page);color:var(--glass-text)}
+html[data-material=glass].privacyMode #libraryPage .glassFeatureCopy{color:var(--glass-text);text-shadow:none}
+html[data-material=glass].privacyMode :is(.glassFeature img,.officialGlass canvas){visibility:hidden!important}
+html[data-material=glass].privacyMode.privacyText :is(.glassFeatureCopy h2,.featureFacts,.searchCaption,.cinemaSearch [data-glass-item]>.min-w-0,.cinemaSearch [data-glass-host] input,.cinemaSearch [data-glass-host] input~span){visibility:hidden}
+html[data-material=glass].privacyMode.privacyText .cinemaSearch [data-glass-host] input{visibility:visible;color:transparent!important;-webkit-text-fill-color:transparent}
+html[data-material=glass] #libraryPage .cinemaSearch .grid{grid-template-columns:minmax(0,1fr);gap:0}
+html[data-material=glass] #libraryPage .cinemaSearch [data-glass-item]{display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:center;gap:8px}
+html[data-material=glass] .cinemaSearch [data-glass-item]>.min-w-0>span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html[data-material=glass] .searchScopes{display:flex;gap:4px;padding:4px 8px 8px}
+html[data-material=glass] .searchScopes button{background:transparent;color:var(--glass-text);padding:4px 10px;border:0}
+html[data-material=glass] .searchScopes [aria-pressed=true]{background:var(--glass-active);border-radius:6px}
+@media(min-width:751px){
+ html[data-material=glass] body:has(#managerView[hidden]):has(#libraryPage:not([hidden])) #libraryPage .atlasSearch:has([data-control=search]){
+  right:calc(var(--page-padding) + 102px);top:calc(var(--search-axis,29px) - 18px)
+ }
+ html[data-material=glass] body:has(#managerView[hidden]):has(#libraryPage:not([hidden])) #libraryPage .atlasSearch:has(.cinemaSearch){top:calc(var(--search-axis,29px) - 24px)}
+}
+@media(max-width:750px){
+ html[data-material=glass]{scrollbar-gutter:stable;--dock-height:54px;--dock-bottom:max(8px,env(safe-area-inset-bottom));--dock-clear:calc(var(--dock-height) + var(--dock-bottom) + 12px)}
+ html[data-material=glass] body:has(#libraryPage)>.atlasTabs:has(.dockDestinations){
+  position:fixed;inset:auto max(8px,env(safe-area-inset-right)) var(--dock-bottom) max(8px,env(safe-area-inset-left));
+  display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:6px;align-items:center;
+  box-sizing:border-box;height:var(--dock-height);width:auto;max-width:none;padding:5px 7px;
+  border:0;border-radius:28px;z-index:30
+ }
+ html[data-material=glass] .dockDestinations{
+  position:relative;isolation:isolate;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch;min-width:0
+ }
+ html[data-material=glass] .dockLens{
+  position:absolute;pointer-events:none;inset:0 auto 0 0;width:25%;border-radius:999px;
+  background-color:#fff;background-image:linear-gradient(170deg,#ffffff55,#bdb3c421);
+  box-shadow:inset 0 1px 1px #ffffffe0,inset 0 -1px 1px #76668048,0 1px 4px #231d301c;
+  transform:translateX(calc(var(--dock-index,0) * 100%));transition:transform 340ms cubic-bezier(.22,.85,.19,1)
+ }
+ html[data-material=glass][data-theme=dark] .dockLens{
+  background-color:#404040;background-image:linear-gradient(165deg,#ffffff20,#ffffff05);
+  box-shadow:inset 0 1px 1px #ffffff47,inset 0 -1px 1px #0c071259,0 1px 4px #0003
+ }
+ html[data-material=glass] .atlasTabs .dockDestinations button,html[data-material=glass] .atlasTabs>button.dockSearch{
+  position:relative;z-index:1;box-sizing:border-box;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:2px;
+  height:44px;min-width:0;min-height:44px;padding:2px;border:0;border-radius:999px;background:transparent;box-shadow:none;
+  font:500 11px/14px system-ui,sans-serif;color:var(--glass-text);text-shadow:none
+ }
+ html[data-material=glass] body:has(#libraryPage)>.atlasTabs .dockDestinations button[aria-current=page]{background:transparent;box-shadow:none;color:var(--glass-text);font-weight:650}
+ html[data-material=glass] body:has(#libraryPage)>.atlasTabs:has(.dockDestinations)>button.dockSearch{display:flex!important;width:44px}
+ html[data-material=glass] body:has(#detail[open],:fullscreen,.playbackStage:modal,.managerBody[data-route="organization-skip"])>.atlasTabs:has(.dockDestinations){display:none}
+ html[data-material=glass] body :is(main,#managerView){padding-bottom:var(--dock-clear)}
+ html[data-material=glass]{scroll-padding-bottom:var(--dock-clear)}
+ html[data-material=glass][data-reduce-motion] .dockLens{transition:none}
+ @media(prefers-reduced-motion:reduce){html[data-material=glass] .dockLens{transition:none}}
+ html[data-material=glass] body:has(#managerView[hidden]) #libraryPage .atlasSearch:has(.librarySearchButton){display:none!important}
+ html[data-material=glass] body:has(#managerView[hidden]) #libraryPage .atlasSearch:has(.cinemaSearch){height:auto;overflow:visible}
+}
+
+/* Keep the result panel in flow above its scope controls as the official host expands. */
+html[data-material=glass] #libraryPage .cinemaSearch>div:has(>[data-glass-host]){height:auto}
+html[data-material=glass] #libraryPage .cinemaSearch>div>[data-glass-host]{position:relative}
+html[data-material=glass] #libraryPage .cinemaSearch input::placeholder{color:transparent}
+
+@media(max-width:750px){
+ html[data-material=glass] #libraryPage .atlasSearch:not(:has([data-control=search])):not([data-native-open]){display:none}
+ html[data-material=glass] body:has(#managerView[hidden]) #libraryPage .atlasSearch[data-native-open]{position:fixed;inset:60px 12px auto;width:auto}
+}
+
+html[data-material=glass] .movieCardOpen:has(.maskedTitleMeasure){position:relative}
+.maskedTitleMeasure{visibility:hidden}
+.maskedTitleCaption{position:absolute;inset:0;text-align:inherit}
+
+html[data-material=glass].privacyMode #libraryPage .glassFeatureCopy :is(h2,small,.featureFacts){color:var(--glass-text);text-shadow:none}
+
+/* Avoid a transient horizontal scrollbar moving the fixed dock on very narrow Windows views. */
+@media(max-width:350px){
+ html[data-material=glass] #actorsPage .actorCardInfo .stars{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0}
+ html[data-material=glass] #actorsPage .actorCardInfo .stars button{min-width:0;padding-inline:0}
+}

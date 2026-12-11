@@ -3,15 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; media-src 'self'; form-action 'self'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'sha256-WP7qEDPMIxTkvrE6rPwrTgl5mDVytHOdUGrtSUVS6iA=' 'sha256-cDWTi1re6HxDdloRtWHcIUAz4V1/FC1sFDhxXIaWrSk='; connect-src 'self'; img-src 'self'; media-src 'self'; form-action 'self'; base-uri 'none'">
   <title>共享片库 · Velvet</title>
   <link rel="stylesheet" href="/lan-viewer.css">
+  <link rel="stylesheet" href="/floating-player.css">
+  <script src="/floating-player.js" defer></script>
   <script src="/lan-player.js" defer></script>
   <script src="/lan-viewer.js" defer></script>
+  <script src="/appearance.js" defer></script>
 </head>
 <body>
   <header><div>
     <span>Velvet</span>
+    <button type="button" data-appearance-settings id="viewerAppearance">外观</button>
     <button id="privacy" type="button" aria-pressed="false">隐藏封面</button>
     <form method="post" action="/api/lan/logout"><button>退出</button></form>
   </div></header>
@@ -29,12 +33,13 @@
       </nav>
     </section>
     <section id="detail" aria-labelledby="detail-title" hidden>
+      <img id="viewerBackdrop" alt="" hidden>
       <button id="back" type="button">返回片库</button>
       <h1 id="detail-title" tabindex="-1"></h1>
       <p id="detail-status" role="status"></p>
       <div id="metadata" class="chips"></div>
-      <div id="versions"></div>
       <div id="play-methods" class="chips" aria-label="播放方式"></div>
+      <div id="versions"></div>
       <div id="player"></div>
       <div id="artwork" class="stills"></div>
     </section>

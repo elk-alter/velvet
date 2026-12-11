@@ -1,27 +1,44 @@
 """Launch an isolated Windows installation, upgrade Alpha.16 and switch back."""
 
 import argparse
+import hashlib
 import json
 import os
-from pathlib import Path
 import socket
 import sqlite3
-from contextlib import closing
 import subprocess
 import sys
 import tempfile
 import zipfile
-
+from contextlib import closing
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from service_control import local_instance, stop, LOCAL_HTTP
+from service_control import LOCAL_HTTP, local_instance, stop
 
 
 def port():
-    with socket.socket() as probe:
-        probe.bind(('127.0.0.1', 0))
-        return probe.getsockname()[1]
+    while True:
+        with socket.socket() as probe:
+            probe.bind(('127.0.0.1', 0))
+            number = probe.getsockname()[1]
+        if number not in (8765, 11250, 11252):
+            return number
+
+
+def check_ui(source, slot):
+    manifest = source / 'windows' / 'frontend.json'
+    if not manifest.is_file():
+        return
+    expected = json.loads(manifest.read_bytes())
+    assert slot['frontend'] == expected['id']
+    origin = local_instance(Path(slot['data']))['url']
+    for name, digest in expected['files'].items():
+        route = '/app/library' if name == 'index.html' else '/' + name
+        with LOCAL_HTTP.open(origin + route, timeout=10) as response:
+            assert hashlib.sha256(response.read()).hexdigest() == digest, name
+    print(f"Verified {len(expected['files'])} frontend files for {slot['frontend']}", flush=True)
 
 
 def run(root, source, wheelhouse, baseline='v0.1.0-alpha.16'):
@@ -39,8 +56,8 @@ def run(root, source, wheelhouse, baseline='v0.1.0-alpha.16'):
     media.write_bytes(content)
     old_env = dict(os.environ, VELVET_DATA=str(original), VELVET_SERVER='0', VELVET_BIND='127.0.0.1', PYTHONUTF8='1')
     subprocess.run([sys.executable, '-c',
-                    'import app,sys; c=app.db(); c.execute("INSERT INTO videos(path,title,favorite) VALUES(?,?,1)",'
-                    '(sys.argv[1],"Install fixture")); c.commit(); c.close()', str(media)],
+                    ('import app,sys; c=app.db(); c.execute("INSERT INTO videos(path,title,favorite) VALUES(?,?,1)",'
+                    '(sys.argv[1],"Install fixture")); c.commit(); c.close()'), str(media)],
                    cwd=alpha, env=old_env, check=True, timeout=20)
     # A paused legacy rule must retain its layout and opt-in state on both slots.
     with closing(sqlite3.connect(original / 'library.db')) as db:
@@ -65,6 +82,7 @@ def run(root, source, wheelhouse, baseline='v0.1.0-alpha.16'):
         state = json.loads((home / 'active.json').read_text('utf-8'))
         candidate = Path(state['current']['data'])
         snapshots.append(candidate)
+        check_ui(source, state['current'])
         assert candidate != original and len(candidate.name) < 64
         assert (candidate / 'settings.json').read_text('utf-8') == settings
         assert (original / 'settings.json').read_text('utf-8') == settings
@@ -81,6 +99,7 @@ def run(root, source, wheelhouse, baseline='v0.1.0-alpha.16'):
         for action in ('backup-full', 'verify-full', 'restore-full'):
             subprocess.run(control + [action, '-Archive', str(archive)], check=True, timeout=45)
         subprocess.run(control + ['start'], check=True, timeout=70)
+        check_ui(source, state['current'])
         subprocess.run(setup + ['rollback', '--confirm-rollback'], check=True, timeout=70)
         assert json.loads((home / 'active.json').read_text('utf-8'))['current']['data'] == str(original)
         assert local_instance(original)['url'].endswith(':' + str(port_number))
@@ -102,6 +121,7 @@ def run(root, source, wheelhouse, baseline='v0.1.0-alpha.16'):
         fresh.extend(['--wheelhouse', str(wheelhouse)])
     try:
         subprocess.run(fresh, check=True, timeout=160, env=install_env)
+        check_ui(source, json.loads((new_home / 'active.json').read_bytes())['current'])
         with LOCAL_HTTP.open(local_instance(empty)['url'] + '/api/health', timeout=5) as response:
             assert json.load(response)['library']['videos'] == 0
     finally:

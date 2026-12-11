@@ -58,3 +58,32 @@ def admit(c,entries,exclude=''):
         other,prior_reserve=pending(c,token,exclude)
         require_space(estimate(free_bytes(Path(dest).parent),size,0,0,0,other,
                                max(100*1024**2,largest,size//20,reserve,prior_reserve)))
+
+
+def fit_batch(entries,items,space,reserve,prior_reserve,limit=8):
+    # The copy publisher may need scratch space for the largest member, including subtitles and photos.
+    totals=[0,0,0,0]
+    largest=count=0
+    free,pending_bytes=space['free'],space['pending']
+    required_margin=max(100*1024**2,reserve,prior_reserve)
+    for entry,item in zip(entries,items):
+        if item['state']!='ready' or count>=limit:continue
+        sizes=[r.get('size',0) for r in entry['companions'] if not r.get('shared') and r.get('available',True)]
+        images=entry['cached_image_bytes']
+        parts=[entry['size'],sum(sizes),entry['sidecar_bytes']-images,images]
+        proposed=[old+added for old,added in zip(totals,parts)]
+        peak=max(largest,entry['size'],*sizes)
+        needed=sum(proposed)
+        if free is None or needed+max(required_margin,peak,needed//20)>free-pending_bytes:continue
+        totals,largest=proposed,peak
+        item['in_batch']=True
+        count+=1
+    budget=estimate(free,*totals,pending_bytes,max(required_margin,largest,sum(totals)//20))
+    return dict(count=count,space=budget)
+
+
+def require_batch(summary):
+    batch=summary['batch']
+    if batch is None:return require_space(summary['space'])
+    if summary['eligible'] and not batch['count']:raise ValueError('当前余量装不下一部完整作品及其附件，请更换目标或释放空间')
+    require_space(batch['space'])

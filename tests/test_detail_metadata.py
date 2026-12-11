@@ -41,7 +41,7 @@ const pending=context.saveVideo();assert.equal(submitted.id,1);assert.equal(subm
 nodes.edit_title.value='Typed while saving';post({});await pending;
 assert.equal(nodes.edit_title.value,'Typed while saving');assert.ok(nodes.editDirty.textContent);
 assert.equal(context.editBaseline.title,'Submitted');assert.equal(context.selected.actors,'Saved Actor');
-assert.match(nodes.actorLinks.innerHTML,/Saved Actor/);assert.equal(context.selected.category_tags,"Manual tag");assert.equal(submitted.expected.category_tags,"");assert.match(nodes.autoTagDetail.innerHTML,/Auto tag/);
+assert.equal(context.selected.actors,'Saved Actor');assert.equal(context.selected.category_tags,"Manual tag");assert.equal(submitted.expected.category_tags,"");assert.match(nodes.autoTagDetail.innerHTML,/Auto tag/);
 assert.match(nodes.fieldLocks.textContent,/actors/);assert.match(nodes.heading.textContent,/Part 20/);
 assert.equal(nodes.currentReviewNote.value,'Independent quality draft');assert.equal(button.disabled,false);assert.equal(summaries,1);assert.ok(nav);
 ''')

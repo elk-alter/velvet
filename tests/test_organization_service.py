@@ -96,6 +96,12 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(len(self.service.listing()['items']),1)
         self.assertEqual(self.service.listing(scope='history')['items'][0]['id'],job)
         self.assertEqual(self.service.listing(scope='recovery')['total'],0)
+        listing = self.service.listing(operation='copy', source=self.clip.name.upper())
+        self.assertEqual(listing['total'], 1)
+        self.assertEqual(listing['items'][0]['operation'], 'copy')
+        self.assertEqual(listing['items'][0]['processed'], 1)
+        self.assertEqual(self.service.listing(operation='move')['total'], 0)
+        self.assertEqual(self.service.listing(source='not-the-same-source')['total'], 0)
         with self.assertRaises(ValueError):self.service.listing(scope='invalid')
 
     def test_verified_copy_survives_native_root_rename_and_undo_uses_reconnected_source(self):

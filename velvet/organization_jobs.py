@@ -79,7 +79,7 @@ class OrganizationJobs:
             if 'pause_requested' not in {r[1] for r in c.execute('PRAGMA table_info(organization_control)')}:
                 c.execute('ALTER TABLE organization_control ADD COLUMN pause_requested INTEGER DEFAULT 0')
 
-    def prepare(self,entries,source_root,target_root,rules_version=1,register=None,retained=None,*,source_roots=None,target_roots=None):
+    def prepare(self,entries,source_root,target_root,rules_version=1,register=None,retained=None,*,source_roots=None,target_roots=None,excluded_target_subtree=None):
         if type(rules_version) is not int or rules_version<1:raise ValueError('Invalid rule version')
         source_root=no_links(source_root);target_root=no_links(target_root)
         multiple=source_roots is not None or target_roots is not None
@@ -90,7 +90,13 @@ class OrganizationJobs:
         if len(operations)!=1 or not operations<={'copy','move','keep','archive'}:raise ValueError('Choose a single supported operation')
         moving=operations in ({'move'},{'archive'})
         keeping=operations=={'keep'}
-        if not moving and not keeping and any(source.is_relative_to(target) or target.is_relative_to(source) for source in source_roots for target in target_roots):raise ValueError('Copy target must be independent of source scope')
+        if excluded_target_subtree is not None:
+            if multiple or target_root!=no_links(excluded_target_subtree) or target_root==source_root or not target_root.is_relative_to(source_root):
+                raise ValueError('归档子目录与确认的清单不符')
+            if any(no_links(e['source']).is_relative_to(target_root) or not no_links(e['destination']).is_relative_to(target_root) for e in entries):
+                raise ValueError('归档目标内的文件不可作为此次整理的来源')
+        elif not moving and not keeping and any(source.is_relative_to(target) or target.is_relative_to(source) for source in source_roots for target in target_roots):
+            raise ValueError('Copy target must be independent of source scope')
         sources={destination_key(no_links(entry['source'])) for entry in entries}
         if len(sources)!=len(entries):raise ValueError('Duplicate source location')
         proofs={}

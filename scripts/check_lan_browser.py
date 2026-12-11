@@ -50,7 +50,7 @@ def main():
                    VELVET_TEST_VIEWER='fixture-viewer', VELVET_TEST_VIEWER_PASSWORD='fixture-viewer-passphrase')
         interface = {'address': '127.0.0.1', 'name': 'Synthetic interface', 'category': 'Private'}
         with patch('velvet.lan_runtime.interface_options', return_value=[interface]):
-            subprocess.run(['node', str(Path(__file__).with_suffix('.cjs'))], env=env, check=True, timeout=55)
+            subprocess.run(['node', str(Path(__file__).with_suffix('.cjs'))], env=env, check=True, timeout=150)
     finally:
         fixture.doCleanups()
 

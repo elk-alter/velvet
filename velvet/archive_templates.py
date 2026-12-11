@@ -14,14 +14,14 @@ PRESETS = {
     'series-episode': ('{series}/Season {season}', '{series} - S{season}E{episode}'),
     'series-number': ('{series}', '{series} - EP{episode}'),
 }
-LAYOUTS = {'code','actor-code','original','custom',*PRESETS}
+LAYOUTS = {'code','actor-code','original','custom','jp-flex',*PRESETS}
 FIELDS = {'code','title','year','actor','studio','series','season','episode','part','edition','resolution','codec','original'}
 TOKEN = re.compile(r'\{([a-z]+)\}')
 OPTIONAL = re.compile(r'\[([^\[\]]+)\]')
 
 
 def options_for(layout, value):
-    if layout not in LAYOUTS or not isinstance(value,dict) or set(value)-{'folder','filename','directory','reserve','padding'}:
+    if layout not in LAYOUTS or not isinstance(value,dict) or set(value)-{'folder','filename','directory','reserve','padding','fit','deferred','only'}:
         raise ValueError('命名方式或规则选项无效')
     directory=value.get('directory','')
     if not isinstance(directory,str) or len(directory)>500 or PureWindowsPath(directory).anchor or '..' in PureWindowsPath(directory).parts:
@@ -32,6 +32,16 @@ def options_for(layout, value):
         raise ValueError('预留字节或补零位数无效')
     result={'directory':PurePosixPath(directory.replace(chr(92),'/')).as_posix().strip('/') if directory else '',
             'reserve':reserve,'padding':padding}
+    for key in ('deferred','only'):
+        if key not in value:continue
+        paths=value[key]
+        if (not isinstance(paths,list) or len(paths)>5000 or any(not isinstance(p,str) or not p or len(p)>1024
+                or PureWindowsPath(p).anchor or '..' in PureWindowsPath(p).parts for p in paths)):
+            raise ValueError('暂缓清单无效')
+        result[key]=sorted(set(paths))
+    if 'fit' in value:
+        if type(value['fit']) is not bool:raise ValueError('分批开关无效')
+        result['fit']=value['fit']
     if result['directory']=='.':result['directory']=''
     if layout=='custom':
         for key in ('folder','filename'):
@@ -53,6 +63,12 @@ def options_for(layout, value):
 
 
 def rendered_path(target, source, relative, metadata, layout, options, sanitize):
+    if layout=='jp-flex':
+        candidate=dict(metadata,actors=metadata.get('actors') or '待补演员')
+        path,issue=rendered_path(target,source,relative,candidate,'jp-actor-film',options,sanitize)
+        if issue in ('请补充作品番号，或确认日文原题和上映年份','无番号电影需要确认上映年份'):
+            return target/'待补资料'/relative,''
+        return path,issue
     if layout in ('code','actor-code'):
         return archive_destination(target,source,metadata,layout,sanitize)
     if layout=='original':

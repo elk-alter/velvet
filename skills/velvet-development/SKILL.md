@@ -45,3 +45,11 @@ From the checkout root, run a focused test with `python -m unittest tests.test_a
 ## Automatic archive rules
 
 For B8–B9 work, exercise the disk-management rule screen against a synthetic registered source and a disjoint target. Check both the source bytes and the existing video identity after copy, repeat scan, loss of the mounted directory, and restore. A confirmed rule may authorize future verified copies within its recorded roots. Moving originals still requires a separately approved fixed plan. Verify late artwork without creating another media job. Use the linked version requirements for release gates.
+
+## Frontend platform candidate
+
+When the checkout contains `docs/frontend/README.md`, use it for the active migration milestones. Select the page ID in `docs/frontend/PAGE-MAP.md` and read `DESIGN.md` for route, role, primary action and return behavior. Consult `REVIEW.md` for the tested slice and the remaining gaps.
+
+In this candidate, run `npm ci`, `npm run build`, and `npm test` under `frontend/`. The test launches its own loopback fixture on an ephemeral port. Start the human review with `npm run preview`. Preserve the production listener and the older review endpoints. Use synthetic footage and compare source bytes after physical recovery.
+
+Business views consume application actions, URL state and backend receipts. Keep HeroUI bindings inside the UI adapter and Liquid Glass imports inside the material adapter. Verify copied vendor files against their source and retain the license. Lower material cost independently of navigation, player identity and authorization. Keep the role-specific production rollout separate from fixture acceptance.

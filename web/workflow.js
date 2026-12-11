@@ -10,7 +10,7 @@ const DirectoryPicker=(()=>{
  dialog.innerHTML=workflowHeader('directoryPickerTitle','选择目录')+`
   <div class="dialogBody">
    <div class="row directoryTools"><button type="button" onclick="DirectoryPicker.browse('')">所有位置</button><button type="button" id="directoryUp" onclick="DirectoryPicker.up()">上一级</button>
-    <button id="directoryNative" type="button" onclick="DirectoryPicker.native()">用 Windows 选择器</button></div>
+    <button id="directoryNative" type="button" onclick="DirectoryPicker.native()">在主机打开 Windows 选择器</button></div>
    <div id="directoryCurrent" class="path"></div>
    <div id="directoryEntries" class="directoryEntries"></div>
    <form class="row" onsubmit="event.preventDefault();DirectoryPicker.browse(this.elements.directoryPath.value.trim())">
@@ -53,6 +53,7 @@ const DirectoryPicker=(()=>{
   if(!dialog.open||pending)return;
   const key=++serial;
   request?.abort();request=new AbortController();
+  page=null;$('directoryEntries').replaceChildren();$('directoryCurrent').textContent='';
   resetConfirm();$('directoryUse').disabled=true;status('正在读取目录…');
   try{
    const response=await fetch('/api/storage/directories?'+new URLSearchParams({path,offset}),{signal:request.signal});
@@ -194,6 +195,7 @@ const FilmPlayback=(()=>{
    (state==='unsupported'||state==='unreadable')&&!library.server_mode&&!library.lan_owner?'<button onclick="FilmPlayback.external()">使用系统播放器</button>':'';
  }
  function reset(){
+  if(window.FloatingPlayback?.owns(player))return;
   active?.controller.abort();active=null;
   player.querySelectorAll('track').forEach(track=>track.remove());
   for(const id of ['playbackSubtitles','playbackAudio','lanPlayerLinks']){const host=$(id);if(host)host.replaceChildren()}
@@ -266,6 +268,6 @@ const FilmPlayback=(()=>{
  }
  player.addEventListener('loadedmetadata',()=>{if(active)showAudio()});
  player.addEventListener('playing',()=>{if(active?.blocked){active.blocked=false;status('')}});
- detail.addEventListener('close',reset);
+ detail.addEventListener('close',()=>{if(!detail.open)reset()});
  return {begin,failed,blocked,reset,chooseSubtitle,chooseAudio,external,phone};
 })();

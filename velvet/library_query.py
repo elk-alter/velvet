@@ -244,7 +244,7 @@ class LibraryQuery:
 
     def parameters(self,query):
         criteria={key:str(query.get(key,default)).strip() for key,default in [('q',''),('mode','all'),('length','all'),('censorship',''),('vr',''),('height','0'),('tag_logic','all'),('exclude_tag',''),('actor',''),('studio',''),('source',''),('quality',''),('sort','new'),('collections','on'),('collection',''),('facet_kind',''),('facet_name',''),('gap','')]}
-        for key,choices in [('mode',{'all','favorite','unwatched','recent','missing'}),('length',{'all','short','long'}),('censorship',{'','censored','uncensored','unknown','mixed'}),('vr',{'','vr','flat'}),('height',{'0','720','1080','1440','2160','4320'}),('tag_logic',{'all','any'}),('source',{'','matched','pending','error','partial','unidentified','missing_actor'}),('quality',{'','needs_update','update','watermark','damaged','replace','suspected_watermark','suspected_black','suspected_freeze','decode_error','below_target','higher_local','auto_pending','auto_error','auto_unchecked','unchecked','active','inspection','pending','metadata_error','incomplete','no_cover','accepted','ignored'}),('sort',{'new','title','duration','rating','size'}),('collections',{'on','off'}),('gap',{'','actors','cover','pending'}),('facet_kind',{'','tags','user_tags','technical','studio','series','director','publisher'})]:
+        for key,choices in [('mode',{'all','favorite','unwatched','recent','missing'}),('length',{'all','short','long'}),('censorship',{'','censored','uncensored','unknown','mixed'}),('vr',{'','vr','flat'}),('height',{'0','720','1080','1440','2160','4320'}),('tag_logic',{'all','any'}),('source',{'','matched','pending','error','partial','unidentified','missing_actor'}),('quality',{'','needs_update','update','watermark','damaged','replace','suspected_watermark','suspected_black','suspected_freeze','decode_error','below_target','higher_local','auto_pending','auto_error','auto_unchecked','unchecked','active','inspection','pending','metadata_error','incomplete','no_cover','accepted','ignored'}),('sort',{'new','added','title','duration','rating','size'}),('collections',{'on','off'}),('gap',{'','actors','cover','pending'}),('facet_kind',{'','tags','user_tags','technical','studio','series','director','publisher'})]:
             if criteria[key] not in choices:raise ValueError('无效片库筛选：'+key)
         try:tags=json.loads(query.get('tags','[]'))
         except (ValueError,TypeError):raise ValueError('标签筛选应为JSON数组')
@@ -272,10 +272,15 @@ class LibraryQuery:
  FROM files GROUP BY movie_key,version_key
  ), movie_stats AS (
  SELECT movie_key,COUNT(version_key) AS version_count,MAX(version_favorite) AS movie_favorite,MAX(version_mtime) AS movie_mtime,
- CASE WHEN MIN(first_folder)=MAX(last_folder) THEN COALESCE(MIN(first_folder),'') ELSE '' END AS collection_root
+ CASE WHEN MIN(first_folder)=MAX(last_folder) THEN COALESCE(MIN(first_folder),'') ELSE '' END AS collection_root,
+ MAX(auto_pending) AS auto_pending,
+ -- A lower open version needs review only if there is a complete better version.
+ -- Aggregate these bounds in the same pass as the movie totals.
+ MIN(min_height)<COALESCE(MAX(CASE WHEN any_missing=0 THEN min_height END),0) AS higher_local,
+ MAX(needs_update) OR COALESCE(MIN(CASE WHEN open_parts THEN min_height END)
+     <COALESCE(MAX(CASE WHEN any_missing=0 THEN min_height END),0),0) AS needs_update
  FROM stats GROUP BY movie_key
- ), available_heights AS (SELECT movie_key,MAX(min_height) AS best_height FROM stats WHERE any_missing=0 GROUP BY movie_key),
- movie_health AS (SELECT s.movie_key,MAX(s.needs_update OR (s.open_parts AND s.min_height<COALESCE(a.best_height,0))) AS needs_update,MAX(s.min_height<COALESCE(a.best_height,0)) AS higher_local,MAX(s.auto_pending) AS auto_pending FROM stats s LEFT JOIN available_heights a ON a.movie_key=s.movie_key GROUP BY s.movie_key),
+ ),
  collection_stats AS (SELECT collection_root,CASE WHEN collection_root='' THEN 0 ELSE COUNT(*) END AS collection_count FROM movie_stats GROUP BY collection_root),
  versions AS (
  SELECT v.id,v.path,v.size,v.mtime,v.duration,v.favorite,v.tags,v.error,v.code,v.actors,v.studio,v.date,v.width,v.height,v.codec,v.missing,v.watched,v.rating,v.source,v.source_tags,v.amane_id,v.auto_tags,v.position,p.title AS display_title,p.vr,
@@ -284,7 +289,7 @@ class LibraryQuery:
  FROM media_links lc JOIN browse_projection pc ON pc.video_id=lc.video_id AND pc.visible=1
  WHERE lc.movie_key=s.movie_key AND lc.version_key=s.version_key
  ) END AS censorship,
- p.resolution_label,p.folder,p.tags AS tag_list,p.actors AS actor_list,p.review,l.movie_key,l.version_key,l.part_no,s.part_count,s.total_size,s.total_duration,s.min_height,s.all_watched,s.max_position,s.all_missing,s.any_missing,s.preferred,health.needs_update,health.auto_pending,
+ p.resolution_label,p.folder,p.tags AS tag_list,p.actors AS actor_list,p.review,l.movie_key,l.version_key,l.part_no,s.part_count,s.total_size,s.total_duration,s.min_height,s.all_watched,s.max_position,s.all_missing,s.any_missing,s.preferred,m.needs_update,m.auto_pending,
  m.version_count,m.movie_favorite,m.movie_mtime,m.collection_root,cs.collection_count,
  CASE WHEN s.part_count=1 THEN v.id ELSE (
    SELECT lr.video_id FROM media_links lr JOIN videos vr ON vr.id=lr.video_id
@@ -295,7 +300,7 @@ class LibraryQuery:
             lr.part_no,lr.video_id LIMIT 1
  ) END AS resume_id,
  CASE WHEN s.all_missing=0 AND (preferred_link.version_key=s.version_key) THEN 0 WHEN s.all_missing=0 AND pref.version_key=s.version_key THEN 1 ELSE 2 END AS preference_rank,
- health.higher_local AS higher_local,s.version_mtime,
+ m.higher_local AS higher_local,s.version_mtime,
  CASE WHEN s.part_count=1 THEN v.id ELSE (SELECT MIN(vs.id) FROM media_links ls JOIN videos vs ON vs.id=ls.video_id JOIN browse_projection ps ON ps.video_id=vs.id AND ps.visible=1 WHERE ls.movie_key=s.movie_key AND ls.version_key=s.version_key AND vs.mtime IS s.version_mtime) END AS version_first_id
  FROM stats s JOIN videos v ON v.id=CASE WHEN s.part_count=1 THEN s.first_id ELSE (
    SELECT lf.video_id FROM media_links lf JOIN videos vf ON vf.id=lf.video_id
@@ -306,7 +311,6 @@ class LibraryQuery:
  JOIN browse_projection p ON p.video_id=v.id
  JOIN media_links l ON l.video_id=v.id AND l.version_key=s.version_key
  JOIN movie_stats m ON m.movie_key=s.movie_key
- JOIN movie_health health ON health.movie_key=s.movie_key
  JOIN collection_stats cs ON cs.collection_root=m.collection_root
  LEFT JOIN movie_preferences pref ON pref.movie_key=s.movie_key
  LEFT JOIN media_links preferred_link ON preferred_link.video_id=pref.preferred_id AND preferred_link.movie_key=s.movie_key
@@ -328,10 +332,21 @@ class LibraryQuery:
         for key,column in [('favorite','v.movie_favorite'),('unwatched','NOT v.all_watched'),('recent',member(self.RESUMABLE_PART))]:
             if criteria['mode']==key:where.append(column)
         if criteria['q']:
-            metadata="instr(fold(COALESCE(pf.title,'')||' '||COALESCE(vf.code,'')||' '||COALESCE(vf.actors,'')||' '||COALESCE(vf.studio,'')||' '||COALESCE(vf.tags,'')||' '||COALESCE(vf.auto_tags,'')),?)>0"
-            metadata+=" OR EXISTS(SELECT 1 FROM json_each(pf.actors) WHERE instr(fold(value),?)>0)"
-            metadata+=" OR EXISTS(SELECT 1 FROM json_each(pf.tags) WHERE instr(fold(value),?)>0)"
-            where.append('('+member(metadata)+" OR EXISTS(SELECT 1 FROM files p WHERE p.movie_key=v.movie_key AND instr(fold(p.path),?)>0))");args.extend([fold(criteria['q'])]*4)
+            # The projected representative has every searchable field for a single
+            # visible part. Keep multi-part metadata scoped to the chosen version
+            # and path matches scoped to all visible versions of the work.
+            def metadata(title,video,actors,tags):
+                return f"""instr(fold(COALESCE({title},'')||' '||COALESCE({video}.code,'')||' '||
+                    COALESCE({video}.actors,'')||' '||COALESCE({video}.studio,'')||' '||
+                    COALESCE({video}.tags,'')||' '||COALESCE({video}.auto_tags,'')),?)>0
+                    OR ({actors}!='[]' AND EXISTS(SELECT 1 FROM json_each({actors}) WHERE instr(fold(value),?)>0))
+                    OR ({tags}!='[]' AND EXISTS(SELECT 1 FROM json_each({tags}) WHERE instr(fold(value),?)>0))"""
+            single=metadata('v.display_title','v','v.actor_list','v.tag_list')
+            parts=member(metadata('pf.title','vf','pf.actors','pf.tags'))
+            where.append(f"""((CASE WHEN v.part_count=1 THEN ({single}) ELSE {parts} END)
+                OR (CASE WHEN v.version_count=1 AND v.part_count=1 THEN instr(fold(v.path),?)>0
+                    ELSE EXISTS(SELECT 1 FROM files p WHERE p.movie_key=v.movie_key AND instr(fold(p.path),?)>0) END))""")
+            args.extend([fold(criteria['q'])]*8)
         if criteria['length']!='all':where.append('v.total_duration>0 AND v.total_duration'+('<1200' if criteria['length']=='short' else '>=1200'))
         if criteria['censorship']:where.append('v.censorship=?');args.append(criteria['censorship'])
         where.append('v.min_height>=?');args.append(int(criteria['height']))
@@ -390,6 +405,54 @@ class LibraryQuery:
         if criteria['collection']:
             where.append('collection_id(v.collection_root)=?');args.append(criteria['collection'])
         return ' AND '.join(where),args
+
+    def suggestions(self, term):
+        """Return names and distinct visible work counts without loading full catalogs."""
+        needle = fold(term.strip())
+        with self._refresh_lock:
+            self.refresh()
+            with self.db() as c:
+                c.execute('BEGIN')
+                revision, projected = c.execute(
+                    'SELECT revision,projected_revision FROM browse_state WHERE id=1'
+                ).fetchone()
+                if revision != projected:
+                    raise LibraryQueryChanged('片库正在更新，请重新查询')
+                c.create_function('fold', 1, fold, deterministic=True)
+                actors = c.execute("""
+                    SELECT actor.value AS name, COUNT(DISTINCT l.movie_key) AS movie_count
+                    FROM browse_projection p JOIN media_links l ON l.video_id=p.video_id
+                    JOIN videos v ON v.id=p.video_id JOIN json_each(p.actors) actor
+                    WHERE p.visible=1 AND v.missing=0 AND p.actors!='[]'
+                      AND instr(fold(actor.value),?)>0 GROUP BY actor.value
+                """, (needle,))
+                counts = {row['name']: row['movie_count'] for row in actors}
+                aliases = actor_state(c)['aliases']
+                prefs = {}
+                for name, favorite, rating in c.execute(
+                    'SELECT name,favorite,rating FROM actor_preferences WHERE favorite OR rating'
+                ):
+                    if name not in aliases and needle in fold(name):
+                        counts.setdefault(name, 0)
+                        prefs[name] = (favorite, rating)
+                def priority(name):
+                    favorite, rating = prefs.get(name, (0, 0))
+                    return -favorite, -rating, -counts[name], name
+                result = {'actor': [dict(name=name, movie_count=counts[name])
+                                    for name in sorted(counts, key=priority)[:4]]}
+                for kind, field in [('studio', 'v.studio'), ('series', """CASE
+                        WHEN v.amane_snapshot NOT IN ('','{}') AND json_valid(v.amane_snapshot)
+                        THEN json_extract(v.amane_snapshot,'$.series') END""")]:
+                    rows = c.execute(f"""
+                        SELECT {field} AS name, COUNT(DISTINCT l.movie_key) AS movie_count
+                        FROM videos v JOIN browse_projection p ON p.video_id=v.id
+                        JOIN media_links l ON l.video_id=v.id
+                        WHERE p.visible=1 AND v.missing=0 AND typeof({field})='text'
+                          AND {field}!='' AND instr(fold({field}),?)>0
+                        GROUP BY {field} ORDER BY MIN(v.id) LIMIT 3
+                    """, (needle,))
+                    result[kind] = [dict(row) for row in rows]
+                return result
 
     def query(self,query):
         criteria=self.parameters(query);offset=max(0,int(query.get('offset',0)));limit=min(96,max(1,int(query.get('limit',48))))
@@ -496,12 +559,17 @@ class LibraryQuery:
             expected=limit if totals is None else max(0,min(limit,totals['total']-offset))
             if totals is None or len(cached)!=expected:
                 self._matches(c,criteria,covers)
+                if criteria['sort']=='added':
+                    c.execute('ALTER TABLE browse_matches ADD COLUMN added_id INTEGER')
+                    c.execute("""UPDATE browse_matches SET added_id=(SELECT MAX(l.video_id) FROM media_links l
+                              JOIN browse_projection p ON p.video_id=l.video_id AND p.visible=1 WHERE l.movie_key=browse_matches.movie_key)""")
                 if c.execute("SELECT 1 FROM browse_matches WHERE card_key LIKE 'collection:%' LIMIT 1").fetchone():
                     cards_sql='''SELECT card_key,COUNT(*) AS hit_count,SUM(total_size) AS card_size,MAX(movie_mtime) AS card_mtime,
                                         MAX(rating) AS card_rating,MAX(total_duration) AS card_duration,MIN(resume_id) AS cover_id,
                                         MIN(display_title) AS card_title,MIN(collection_root) AS root,MAX(collection_count) AS collection_total,
                                         MIN(movie_key) AS movie_key,MIN(version_key) AS version_key
                                  FROM browse_matches GROUP BY card_key'''
+                    if criteria['sort']=='added':cards_sql=cards_sql.replace('SELECT card_key','SELECT MAX(added_id) AS card_added,card_key')
                     c.execute('CREATE TEMP TABLE browse_cards AS '+cards_sql)
                     cards_sql='SELECT * FROM browse_cards'
                 else:
@@ -509,6 +577,7 @@ class LibraryQuery:
                     cards_sql='''SELECT card_key,total_size AS card_size,movie_mtime AS card_mtime,rating AS card_rating,
                                         total_duration AS card_duration,resume_id AS cover_id,display_title AS card_title,
                                         collection_root AS root,movie_key,version_key FROM browse_matches'''
+                    if criteria['sort']=='added':cards_sql=cards_sql.replace('SELECT card_key','SELECT added_id AS card_added,card_key')
                 if totals is None:
                     totals=dict(c.execute('SELECT COUNT(*) AS total,COALESCE(SUM(card_size),0) AS bytes FROM ('+cards_sql+')').fetchone())
                     totals['movies']=c.execute('SELECT COUNT(*) FROM browse_matches').fetchone()[0]
@@ -521,7 +590,7 @@ class LibraryQuery:
                     for key in stale:
                         c.execute('DELETE FROM browse_results WHERE query_id=?',(key,))
                         c.execute('DELETE FROM browse_queries WHERE id=?',(key,))
-                order={'new':'card_mtime DESC','title':"fold(CASE WHEN card_key LIKE 'collection:%' THEN basename(root) ELSE card_title END)",'duration':'card_duration DESC','rating':'card_rating DESC','size':'card_size DESC'}[criteria['sort']]
+                order={'added':'card_added DESC','new':'card_mtime DESC','title':"fold(CASE WHEN card_key LIKE 'collection:%' THEN basename(root) ELSE card_title END)",'duration':'card_duration DESC','rating':'card_rating DESC','size':'card_size DESC'}[criteria['sort']]
                 cards=c.execute(cards_sql+' ORDER BY '+order+',card_key LIMIT ? OFFSET ?',(limit,offset)).fetchall()
                 if any(row['card_key'].startswith('collection:') for row in cards):
                     c.execute('CREATE INDEX temp.browse_match_preview ON browse_matches(card_key,display_title,resume_id)')
@@ -636,18 +705,35 @@ class LibraryQuery:
             items=[dict(r) for r in c.execute('SELECT name,COUNT(DISTINCT movie_key) AS movies FROM ('+source+") WHERE name!='' AND instr(fold(name),?)>0 GROUP BY name ORDER BY movies DESC,name LIMIT ?",(fold(search),limit))]
         return {'items':items,'limit':limit}
 
-    def selection(self,snapshot,keys,offset=0,limit=100):
+    def _selected_scope(self,c,snapshot,keys):
         if not isinstance(keys,list) or not 1<=len(keys)<=500 or not all(isinstance(key,str) and len(key)<=250 for key in keys) or len(set(keys))!=len(keys):raise ValueError('请选择1–500张卡片')
+        criteria,covers,aliases=self.valid_scope(c,snapshot)
+        self._query_functions(c,aliases)
+        self._matches(c,criteria,covers)
+        slots=','.join('?' for _ in keys);args=tuple(keys)
+        rows=c.execute('SELECT COUNT(DISTINCT card_key) FROM browse_matches WHERE card_key IN ('+slots+')',args).fetchone()[0]
+        if rows!=len(keys):raise ValueError('选择含有当前查询之外的卡片')
+        base=' FROM browse_matches WHERE card_key IN ('+slots+')'
+        return base,args
+
+    def favorite_selection(self,snapshot,keys,value):
+        if type(value) is not int or value not in (0,1):raise ValueError('请选择加入或取消收藏')
+        self.refresh()
+        with self.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            base,args=self._selected_scope(c,snapshot,keys)
+            total=c.execute('SELECT COUNT(*)'+base,args).fetchone()[0]
+            # Recheck the selection and update every visible version in one transaction.
+            c.execute('''UPDATE videos SET favorite=? WHERE id IN (
+                SELECT l.video_id FROM media_links l JOIN browse_projection p ON p.video_id=l.video_id
+                WHERE p.visible=1 AND l.movie_key IN (SELECT movie_key'''+base+'))',(value,*args))
+        return {'movies':total,'favorite':value}
+
+    def selection(self,snapshot,keys,offset=0,limit=100):
         offset=max(0,int(offset));limit=min(100,max(1,int(limit)));self.refresh()
         with self.db() as c:
             c.execute('BEGIN')
-            criteria,covers,aliases=self.valid_scope(c,snapshot)
-            self._query_functions(c,aliases)
-            self._matches(c,criteria,covers)
-            slots=','.join('?' for _ in keys);args=tuple(keys)
-            rows=c.execute('SELECT COUNT(DISTINCT card_key) FROM browse_matches WHERE card_key IN ('+slots+')',args).fetchone()[0]
-            if rows!=len(keys):raise ValueError('选择含有当前查询之外的卡片')
-            base=' FROM browse_matches WHERE card_key IN ('+slots+')'
+            base,args=self._selected_scope(c,snapshot,keys)
             summary=dict(c.execute("SELECT COUNT(*) AS total,COALESCE(SUM(part_count),0) AS files,COALESCE(SUM(total_size),0) AS bytes,COALESCE(SUM(EXISTS(SELECT 1 FROM videos v WHERE v.id=resume_id AND trim(v.code)!='')),0) AS eligible"+base,args).fetchone())
             items=[dict(r) for r in c.execute('SELECT movie_key,version_key,resume_id AS id,display_title AS title,part_count,total_size AS size,(SELECT code FROM videos v WHERE v.id=resume_id) AS code'+base+' ORDER BY movie_key LIMIT ? OFFSET ?',(*args,limit,offset))]
         return dict(summary,items=items,offset=offset,limit=limit,snapshot=snapshot)

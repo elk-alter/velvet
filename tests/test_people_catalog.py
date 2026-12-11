@@ -40,6 +40,16 @@ class PeopleCatalogTests(unittest.TestCase):
         self.assertEqual(portrait.read_bytes(),b'\xff\xd8synthetic')
         self.assertEqual(cache.state['failed'],1)
 
+    def test_ambiguous_profile_does_not_bind_or_fall_back(self):
+        def request(path):
+            return {'items':[{'id':1,'name':'Sample'},{'id':2,'name':'Sample'}]}
+        cache=PeopleCache(self.db,self.root,lambda:{},request,lambda url:self.fail('ambiguous portrait downloaded'))
+        cache.index=lambda:self.fail('ambiguous identities fell through to filename lookup')
+        self.run_cache(cache,['Sample'])
+        profile=json.loads(cache.profiles()['Sample']['profile'])
+        self.assertEqual(profile['portrait_state'],'ambiguous')
+        self.assertFalse((self.root/'actors'/(actor_key('Sample')+'.jpg')).exists())
+
     def test_failed_portrait_falls_back_and_does_not_disable_other_people(self):
         from unittest.mock import patch
         def request(path):

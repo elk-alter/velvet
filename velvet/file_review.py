@@ -162,6 +162,43 @@ class FileReview:
         return {'files': result, 'target': target, 'running': self.lock.locked(),
                 'queued': sum(r['status'] == 'queued' for r in records.values()), 'automatic': self._auto_settings(settings.get('auto_enabled'))}
 
+    def page(self, videos, movies, query):
+        """Scope filtering precedes pagination. Never take write IDs from a page index."""
+        offset = max(0, int(query.get('offset', 0)))
+        limit = max(1, min(100, int(query.get('limit', 20))))
+        view = query.get('view', 'open')
+        issue = query.get('issue', '')
+        keyword = query.get('search', '').strip().casefold()
+        ident = int(query['id']) if query.get('id') else None
+        if view not in ('open', 'all', 'accepted', 'ignored', 'missing', 'queue', 'automatic'):
+            raise ValueError('无效审阅范围')
+        snapshot = self.snapshot(videos, movies)
+        files = snapshot.pop('files')
+        matches = []
+        for video in videos:
+            item = files[video['id']]
+            if ident is not None and video['id'] != ident:
+                continue
+            if keyword and not any(keyword in str(video.get(k) or '').casefold() for k in ('code','title','path')):
+                continue
+            if issue and not any(v['code'] == issue for v in item['issues']):
+                continue
+            if view == 'open' and not item['needs_update']:
+                continue
+            if view in ('accepted', 'ignored') and item['decision'] != view:
+                continue
+            if view == 'queue' and item['status'] not in ('queued','running','interrupted'):
+                continue
+            if view == 'missing' and not video.get('missing'):
+                continue
+            if view == 'automatic' and not item['automatic_findings']:
+                continue
+            matches.append(video)
+        matches.sort(key=lambda row:row['id'])
+        fields = ('id','title','code','path','size','duration','width','height','codec','missing')
+        items = [{key:row.get(key) for key in fields} | files[row['id']] for row in matches[offset:offset+limit]]
+        return dict(snapshot, items=items, total=len(matches), offset=offset, limit=limit)
+
     @staticmethod
     def describe(video,row,target,higher=False,has_cover=False):
         stale = bool(row) and ((row['size'], row['mtime']) != (video['size'], video['mtime']) or row.get('result')=='changed' or row.get('auto_status')=='stale')

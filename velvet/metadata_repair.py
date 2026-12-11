@@ -56,6 +56,7 @@ class MetadataRepair:
                 covers = self.browse.cover_ids()
             movies = {key:set() for key in ('pending', *self.fields)}
             items, works = [], set()
+            locked_files = missing_files = 0
             rows = c.execute("""SELECT v.id,v.path,v.code,v.size,v.mtime,v.source,v.missing,v.actors,
                 v.tags,v.source_tags,v.locked_fields,m.movie_key
                 FROM browse_matches m JOIN media_links l USING(movie_key,version_key)
@@ -68,7 +69,13 @@ class MetadataRepair:
                 for key in self.fields:
                     if self.missing(row, key, covers):
                         movies[key].add(row['movie_key'])
-                        if key == field and not row['missing'] and not self.locked(row, key):
+                        if key != field:
+                            continue
+                        if self.locked(row, key):
+                            locked_files += 1
+                        elif row['missing']:
+                            missing_files += 1
+                        else:
                             items.append((row['id'], self.identity(row)))
                             works.add(row['movie_key'])
             digest = hashlib.sha256(json.dumps([snapshot,field,items]).encode()).hexdigest()
@@ -80,7 +87,8 @@ class MetadataRepair:
                 c.executemany("INSERT OR IGNORE INTO repair_items VALUES(?,?,?,'pending','')",
                               ((digest,vid,identity) for vid,identity in items))
             return dict(digest=digest, counts={key:len(ids) for key,ids in movies.items()},
-                        works=len(works), files=len(items), tasks=len(items))
+                        works=len(works), files=len(items), tasks=len(items),
+                        locked_files=locked_files, missing_files=missing_files)
 
     def status(self, batch=None, offset=0):
         with self.db() as c:

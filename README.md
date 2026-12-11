@@ -19,7 +19,7 @@
 ## 快速开始
 
 1. 安装 **Python 3.10 或更新版本**，从 GitHub Releases 下载 Velvet 的 Windows ZIP 并解压。 [下载](https://github.com/elk-alter/velvet/releases)
-2. 双击 `Install-Velvet.cmd` 选择数据目录。使用源码 ZIP 时，仍可运行 `启动.bat` 或 `python app.py`。
+2. 双击 `Install-Velvet.cmd` 选择数据目录。需要新版界面请使用 Windows ZIP。直接从源码运行 `启动.bat` 或 `python app.py` 默认提供旧界面。
 3. 在浏览器打开 Velvet，点击「导入目录」，选择一个存放视频的目录。 [打开本机 Velvet](http://127.0.0.1:8765)
 
 安装 FFmpeg 和 ffprobe 后可生成本地截图并读取分辨率、时长等媒体参数。基础浏览可直接使用。想启用内置刮削时，在解压目录运行以下命令，再到「刮削中心 → 执行与网络」选择「Velvet 内置」。 [FFmpeg 下载](https://ffmpeg.org/download.html) · [刮削配置](docs/BUILTIN-SCRAPING.md)
@@ -42,4 +42,4 @@ Velvet 使用 Python、SQLite 和原生 Web 技术。AI 参与开发、测试与
 
 以 GPL-3.0 许可发布。 [许可证](LICENSE) · [第三方说明](NOTICE) · [安全反馈](SECURITY.md)
 
-Windows 版支持按作品归档视频、字幕和写真。 [Beta.10 使用说明](docs/RELEASE-0.1.0-beta.10.md) · [后续路线图](docs/ROADMAP.md)
+Windows 安装包已内置新界面，支持悬浮导航、组合筛选、网页小窗和系统画中画。 [Beta.10.1 使用说明](docs/RELEASE-0.1.0-beta.10.1.md) · [后续路线图](docs/ROADMAP.md)

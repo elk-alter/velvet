@@ -2,12 +2,12 @@
 
 import argparse
 import os
-from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import sys
 import webbrowser
-
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -37,9 +37,9 @@ def main():
     interactive = not arguments.yes
     try:
         if arguments.action == 'rollback':
-            if not arguments.confirm_rollback:
-                if not interactive or input('切回上一次程序及资料目录，当前数据副本会保留。确认回滚？[y/N] ').lower() != 'y':
-                    return
+            prompt = '切回上一次程序及资料目录，当前数据副本会保留。确认回滚？[y/N] '
+            if not arguments.confirm_rollback and (not interactive or input(prompt).lower() != 'y'):
+                return
             url = delivery.rollback(home)
         else:
             installed = delivery.active(home)['current']
@@ -72,7 +72,7 @@ def main():
         print(f'Velvet 已就绪 {url}')
         if interactive or arguments.open:
             webbrowser.open(url)
-    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+    except (OSError, RuntimeError, ValueError, sqlite3.Error, subprocess.SubprocessError) as error:
         parser.exit(1, str(error) + '\n请检查所选目录、依赖安装和 service.stderr.log。\n')
 
 

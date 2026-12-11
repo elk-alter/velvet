@@ -24,7 +24,7 @@ class CatalogGovernanceTests(unittest.TestCase):
         path='/api/catalog-tags/'
         self.assertEqual(self.request(path+'preview',values,token=False)[0],403)
         status,preview=self.request(path+'preview',values)
-        self.assertEqual((status,preview['changed']),(200,1))
+        self.assertEqual((status,preview['changed'],preview['movies']),(200,1,1))
         self.assertFalse(self.filtered(tags=json.dumps(['Nature']))['total'])
         self.assertEqual(self.request(path+'apply',values|{'digest':'stale'})[0],400)
         self.assertEqual(self.request(path+'apply',values|{'digest':preview['digest']})[0],200)

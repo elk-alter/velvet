@@ -24,6 +24,33 @@ class LibraryQueryTests(unittest.TestCase):
             with self.app.db() as c:c.execute('UPDATE videos SET '+','.join(key+'=?' for key in fields)+' WHERE id=?',(*fields.values(),ident))
         return ident
 
+    def test_suggestions_bound_names_and_count_visible_works(self):
+        fields = dict(actors='Name A', studio='Name Studio', amane_snapshot='{"series":"Name Series"}')
+        self.video('library/A part1.mp4', 'DEM-001', **fields)
+        self.video('library/A part2.mp4', 'DEM-001', **fields)
+        self.video('library/missing.mp4', 'DEM-002', missing=1, **fields)
+        self.video('detached.mp4', 'DEM-003', **fields)
+        self.video('library/bad.mp4', 'DEM-004', amane_snapshot='invalid')
+        self.app.LIBRARIES.save({'path':str(self.root/'library')})
+        query = self.query_service()
+        matches = query.suggestions(' nAmE ')
+        for key, name in [('actor', 'Name A'), ('studio', 'Name Studio'), ('series', 'Name Series')]:
+            self.assertEqual(matches[key], [dict(name=name, movie_count=1)])
+        for i in range(6):
+            self.video(f'library/{i}.mp4', f'DEM-{100+i}', actors=f'Name {i}', studio=f'Name {i}',
+                       amane_snapshot=json.dumps({'series': f'Name {i}'}))
+        self.assertEqual({k:len(v) for k,v in query.suggestions('name').items()},
+                         {'actor':4, 'studio':3, 'series':3})
+
+    def test_projected_single_file_search_preserves_fold_tags_and_path_scope(self):
+        ident = self.video('Archive/Sample.mp4', 'DEM-011', studio='Straße', tags='Rain')
+        query = self.query_service()
+        for term in ['archive/', 'dem-011', 'STRASSE', 'rain']:
+            self.assertEqual([x['id'] for x in query.query({'q':term})['items']], [ident])
+        with self.app.db() as c:
+            c.execute("UPDATE videos SET studio='Other' WHERE id=?", (ident,))
+        self.assertEqual(query.query({'q':'STRASSE'})['total'], 0)
+
     def test_related_publisher_and_missing_actor_use_exact_visible_records(self):
         self.video('One.mp4', 'DEM-001', actors='Known', amane_snapshot=json.dumps({'publisher':'Studio A'}))
         other = self.video('Two.mp4', 'DEM-002', amane_snapshot=json.dumps({'publisher':'Studio AB'}))
@@ -282,6 +309,19 @@ class LibraryQueryTests(unittest.TestCase):
         self.app.REVIEW.mark([low],flag='watermark',decision='open')
         self.assertEqual(query.query({'quality':'watermark'})['items'][0]['id'],high)
 
+    def test_best_height_requires_complete_version_and_lower_open_decision(self):
+        low=self.video('A/clip.mp4','DEMO-77',height=1080)
+        high=self.video('B/clip.mp4','DEMO-77',height=2160,missing=1)
+        query=self.query_service()
+        self.assertFalse(query.query({})['items'][0]['higher_local'])
+        self.assertEqual(query.query({'quality':'needs_update'})['total'],0)
+        with self.app.db() as c:c.execute('UPDATE videos SET missing=0 WHERE id=?',(high,))
+        self.assertTrue(query.query({})['items'][0]['higher_local'])
+        self.assertEqual(query.query({'quality':'needs_update'})['total'],1)
+        self.app.REVIEW.mark([low],decision='accepted')
+        self.assertTrue(query.query({})['items'][0]['higher_local'])
+        self.assertEqual(query.query({'quality':'needs_update'})['total'],0)
+
     def test_concurrent_context_change_does_not_publish_mixed_projection(self):
         ident=self.video('sample.mp4','DEMO-1');query=self.query_service();query.query({})
         with self.app.db() as c:c.execute('UPDATE videos SET title=? WHERE id=?',('First title',ident))
@@ -294,6 +334,18 @@ class LibraryQueryTests(unittest.TestCase):
             with self.assertRaises(LibraryQueryChanged):query.query({})
         result=query.query({'mode':'favorite'});self.assertEqual(result['total'],1)
         self.assertEqual(result['items'][0]['title'],'First title')
+
+    def test_bulk_favorite_resolves_only_matched_members_and_rejects_stale_selection(self):
+        a=self.video('Example Collection/a.mp4',title='Alpha')
+        b=self.video('Example Collection/b.mp4',title='Beta')
+        query=self.query_service()
+        hit=query.query({'q':'Alpha'})
+        key=hit['items'][0]['key']
+        with self.assertRaises(ValueError):query.favorite_selection(hit['snapshot'],[key,'movie:foreign'],1)
+        self.assertEqual(query.query({'mode':'favorite'})['total'],0)
+        self.assertEqual(query.favorite_selection(hit['snapshot'],[key],1)['movies'],1)
+        with self.assertRaises(LibraryQueryChanged):query.favorite_selection(hit['snapshot'],[key],0)
+        self.assertEqual([v['id'] for v in query.query({'mode':'favorite','collections':'off'})['items']],[a])
 
     def test_fixed_selection_expands_matching_collection_members_and_rejects_foreign_keys(self):
         a=self.video('Example Collection/a.mp4',title='Alpha');b=self.video('Example Collection/b.mp4',title='Beta')

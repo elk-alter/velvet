@@ -40,4 +40,11 @@ class SourceCatalog:
         enabled=set(cfg.get('scrape_sources',NATIVE_SOURCES))
         return {'items':[dict(row,native=True,native_enabled=row['id'] in enabled,kinds=[]) for row in CATALOG],
                 'engine':'builtin','strategy':cfg.get('scrape_strategy','auto'),
-                'field_priority':bool(cfg.get('scrape_field_priority'))}
+                'field_priority':bool(cfg.get('scrape_field_priority')),
+                'order':[s for s in cfg.get('scrape_sources',NATIVE_SOURCES) if s in NATIVE_SOURCES],
+                'priorities':{field:[s for s in values if s in enabled and s in NATIVE_SOURCES]
+                              for field,values in cfg.get('scrape_field_priority',{}).items()
+                              if isinstance(values,list) and field in ('title','actors','tags','studio','release','plot',
+                                  'poster_urls','thumb_urls','runtime','series','directors','publisher')},
+                'recommended':list(RECOMMENDED),'automatic':bool(cfg.get('auto_scrape',True)),
+                'proxy_enabled':bool(cfg.get('scrape_proxy'))}

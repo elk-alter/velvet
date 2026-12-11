@@ -110,8 +110,10 @@ class CatalogGovernance:
                     old=set(names(row['auto_tags']))|before
                     new=set(names(tags))|after
                     samples.append({'title':row['title'],'added':sorted(new-old),'removed':sorted(old-new)})
-        summary={'config':candidate,'changed':len(changes),'samples':samples,
-                 'digest':fingerprint([previous,candidate,changes,samples])}
+        links=dict(connection.execute('SELECT video_id,movie_key FROM media_links'))
+        affected={links.get(ident) or ('file',ident) for _,_,ident in changes}
+        summary={'config':candidate,'changed':len(changes),'movies':len(affected),'samples':samples,
+                 'digest':fingerprint([previous,candidate,changes,samples,len(affected)])}
         return summary,changes
 
     def tags(self,payload,action):
@@ -143,7 +145,7 @@ class CatalogGovernance:
         aliases=state['aliases']
         if source in aliases or target in aliases or source in aliases.values():
             raise ValueError('当前身份已有别名关系，请先撤销原操作或选用主名称')
-        rows=self.visible([dict(row) for row in connection.execute('SELECT id,path,size,title,actors FROM videos WHERE missing=0 ORDER BY id')])
+        rows=self.visible([dict(row) for row in connection.execute('SELECT v.id,v.path,v.size,v.title,v.actors,l.movie_key FROM videos v LEFT JOIN media_links l ON l.video_id=v.id WHERE v.missing=0 ORDER BY v.id')])
         source_rows=[row for row in rows if source in actor_names(state,row['id'],row['actors'])]
         target_rows=[row for row in rows if target in actor_names(state,row['id'],row['actors'])]
         if not source_rows:raise ValueError('来源演员没有可用作品')
@@ -169,10 +171,11 @@ class CatalogGovernance:
         offset=payload.get('offset',0)
         if type(offset) is not int or offset<0:raise ValueError('文件页码无效')
         offset=min(offset,max(0,(len(source_rows)-1)//25*25))
-        digest=fingerprint([state,source,target,mode,profiles,[row['id'] for row in selected],
+        digest=fingerprint([state,source,target,mode,profiles,[(row['id'],row['movie_key']) for row in selected],
                             [row['id'] for row in target_rows]])
         samples=[{'id':row['id'],'title':row['title']} for row in source_rows[offset:offset+25]]
         return {'source':source,'target':target,'mode':mode,'profiles':profiles,'samples':samples,
+                 'movies':len({row['movie_key'] or row['id'] for row in selected}),
                 'selected':len(selected),'offset':offset,'total':len(source_rows),'digest':digest},state,selected
 
     def actors(self,payload,action):

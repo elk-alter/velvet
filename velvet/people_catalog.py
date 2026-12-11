@@ -101,24 +101,31 @@ class PeopleCache:
         return True
 
     def index(self):
-        candidates=[self.data/'gfriends-index.json']
-        if os.environ.get('LOCALAPPDATA'):candidates.append(Path(os.environ['LOCALAPPDATA'])/'Amane'/'gfriends.json')
-        for path in candidates:
-            if path.is_file():
-                try:
-                    result=json.loads(path.read_text(encoding='utf-8'))
-                    if isinstance(result,dict):return result
-                except (OSError,ValueError):pass
+        # Older filename-only indexes discarded duplicate names. Rebuild once for future matches.
+        path=self.data/'gfriends-index-v2.json'
+        if path.is_file():
+            try:
+                result=json.loads(path.read_text(encoding='utf-8'))
+                if isinstance(result,dict):return result
+            except (OSError,ValueError):pass
         body,_=fetch_bytes('https://raw.githubusercontent.com/gfriends/gfriends/master/Filetree.json',self.config().get('scrape_proxy',''),limit=12_000_000)
         content=json.loads(body).get('Content',{})
         result={}
-        # Same filename-first lookup semantics as Amane's GFriends adapter.
+        names={}
         for folder in sorted(content):
             if not isinstance(content[folder],dict):continue
             for filename,value in content[folder].items():
                 target=str(value or filename).split('?')[0]
-                result.setdefault(filename,{'url':'https://raw.githubusercontent.com/gfriends/gfriends/master/Content/'+quote(folder,safe='')+'/'+quote(target,safe='')})
-        self.data.joinpath('gfriends-index.json').write_text(json.dumps(result,ensure_ascii=False),encoding='utf-8')
+                if Path(filename).suffix.lower() not in ('.jpg','.jpeg','.png'):continue
+                key=unicodedata.normalize('NFC',Path(filename).stem).casefold()
+                names.setdefault(key,[]).append(filename)
+                result[filename]={'url':'https://raw.githubusercontent.com/gfriends/gfriends/master/Content/'+quote(folder,safe='')+'/'+quote(target,safe='')}
+        for variants in names.values():
+            if len(variants)>1:
+                for filename in variants:result[filename]={'ambiguous':True}
+        temp=path.with_suffix('.tmp')
+        temp.write_text(json.dumps(result,ensure_ascii=False),encoding='utf-8')
+        temp.replace(path)
         return result
 
     def run(self,names,force):
@@ -132,12 +139,15 @@ class PeopleCache:
                 try:profile=json.loads(old.get('profile') or '{}')
                 except ValueError:profile={}
                 origin=old.get('origin','');payload=None;download_failed=self.request is not None and not remote_available
+                ambiguous=False;attempted=[]
                 if remote_available:
+                    attempted.append('Amane')
                     try:
                         rows=self.request('actors?limit=20&search='+quote(name,safe='')).get('items',[])
                     except Exception:
                         remote_available=False;download_failed=True;rows=[]
                     exact=[row for row in rows if unicodedata.normalize('NFC',row.get('name','')).casefold()==unicodedata.normalize('NFC',name).casefold()]
+                    ambiguous=len(exact)>1
                     if len(exact)==1:
                         row=exact[0]
                         try:
@@ -153,12 +163,14 @@ class PeopleCache:
                             except Exception:pass
                             download_failed=True
                 try:
-                    if payload is None:
+                    if payload is None and not ambiguous:
+                        attempted.append('GFriends')
                         if index is None:
                             try:index=self.index()
                             except Exception:index={};index_failed=True
                         download_failed=download_failed or index_failed
-                        hit=next((index.get(name+ext) for ext in ('.jpg','.png','.JPG','.PNG') if index.get(name+ext)),None)
+                        hit=next((index.get(name+ext) for ext in ('.jpg','.jpeg','.png','.JPG','.JPEG','.PNG') if index.get(name+ext)),None)
+                        ambiguous=isinstance(hit,dict) and bool(hit.get('ambiguous'))
                         url=hit.get('url','') if isinstance(hit,dict) else hit if isinstance(hit,str) else ''
                         if url and urlparse(url).hostname in ('raw.githubusercontent.com','cdn.jsdelivr.net'):
                             image,kind=fetch_bytes(url,self.config().get('scrape_proxy',''),limit=12_000_000)
@@ -168,11 +180,13 @@ class PeopleCache:
                         temp=target.with_suffix('.part');temp.write_bytes(payload);temp.replace(target)
                         error='';self.state['matched']+=1
                     else:
-                        error='头像获取暂时失败，可稍后重试' if download_failed else '未找到精确匹配的头像'
+                        error='同名人物待选择，请手动选图' if ambiguous else '头像获取暂时失败，可稍后重试' if download_failed else '未找到精确匹配的头像'
                         self.state['failed']+=1
                 except Exception:
                     origin=old.get('origin','')
                     error='头像下载失败，可稍后重试';self.state['failed']+=1
+                profile['portrait_state']='available' if not error and target.is_file() else 'ambiguous' if ambiguous else 'network' if '重试' in error else 'unmatched'
+                profile['portrait_attempt_sources']=attempted
                 with self.db() as c:
                     c.execute('INSERT INTO actor_profiles(name,profile,origin,updated,error) VALUES(?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET profile=excluded.profile,origin=excluded.origin,updated=excluded.updated,error=excluded.error',(name,json.dumps(profile,ensure_ascii=False),origin,time.time(),error))
                 self.state['processed']+=1

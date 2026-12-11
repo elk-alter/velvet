@@ -1,7 +1,7 @@
 let managedLibraries=[],managerSection="sources",managerTaskTimer,managerNetworkTimer;
 function showScrapeHub(){showTaskCenter()}
 let nativeSiteSettings=[];
-async function showSiteSettings(){try{managerSection='sources';nativeSiteSettings=(await(await managerFetch('/api/scrape-sites')).json()).items;openManager('内置站点设置',`<p class="muted">独立配置站点地址、超时、重试和登录 Cookie。Cookie 只保存在服务端，留空保留；不会回传到页面。访问验证仍需你在来源站点完成。</p><label>来源<select id="nativeSite" onchange="renderSiteSettings()">${nativeSiteSettings.map(s=>`<option value="${esc(s.id)}">${esc(s.id)}</option>`).join('')}</select></label><div id="nativeSiteForm"></div>`,`<button class="accent" onclick="saveSiteSettings()">保存站点设置</button>`);renderSiteSettings()}catch(e){if(e.name==='AbortError')return;toast(e.message)}}
+async function showSiteSettings(){try{managerSection='sources';nativeSiteSettings=(await(await managerFetch('/api/scrape-sites')).json()).items;openManager('内置站点设置',`<p class="muted">独立配置站点地址、超时、重试和登录 Cookie。Cookie 只保存在服务端，留空保留；不会回传到页面。访问验证仍需你在来源站点完成。</p><label>来源<select id="nativeSite" onchange="renderSiteSettings()">${nativeSiteSettings.map(s=>`<option value="${esc(s.id)}">${esc(s.id)}</option>`).join('')}</select></label><div id="nativeSiteForm"></div>`,`<button class="accent" onclick="saveSiteSettings()">保存站点设置</button>`);const site=managerNavigationState.params.site;if(nativeSiteSettings.some(s=>s.id===site))$('nativeSite').value=site;renderSiteSettings()}catch(e){if(e.name==='AbortError')return;toast(e.message)}}
 async function signInSource(disable=false){
  const route=managerRouteEpoch;
  await api('/api/scrape-sites/login',{source:'javdb',disable});
@@ -49,7 +49,7 @@ async function showScrapingOptions(force=false){managerSection="sources";
 let managerTaskFilter='all',managerRetryFilter='',managerRetryBusy=false,managerTaskOffset=0,managerTaskRequest=0;
 const managerTaskPageSize=30;
 const managerRetrySelection=new Set();
-const scrapeFailureNames={retryable:'网络或来源暂时失败',not_found:'无匹配',needs_review:'需要人工核对',restricted:'来源验证或访问受限'};
+const scrapeFailureNames={not_submitted:'未提交',identity_mismatch:'返回编号不符',rate_limited:'来源限流',retryable:'网络或来源暂时失败',not_found:'无匹配',needs_review:'需要人工核对',restricted:'来源验证或访问受限'};
 function changeManagerTaskFilter(value){managerTaskFilter=value;managerRetryFilter='';managerRetrySelection.clear();showTaskCenter()}
 function changeManagerRetryFilter(value){
  managerRetrySelection.clear();
@@ -93,72 +93,100 @@ async function submitManagerRetry(ids){
  });
 }
 async function confirmScrapeRetry(ids,completed,manual=0){
- if(managerRetryBusy||!ids.length)return;
+ return showRetryScope('/api/amane-retry-preview',{job_ids:ids},completed,manual);
+}
+async function previewFilteredScrapeRetry(){
+ return showRetryScope('/api/amane-retry-filter-preview',{reason:managerRetryFilter},renderManagerTasks);
+}
+async function showRetryScope(url,body,completed,extra=0,range='已手动选择的任务（可跨页）'){
+ if(managerRetryBusy)return;
  const ticket=managerRouteEpoch;
  managerRetryBusy=true;updateManagerRetryButton();
  try{
-  const scope=await api('/api/amane-retry-preview',{job_ids:ids});
+  const scope=await api(url,{...body,explain:true});
   if(ticket!==managerRouteEpoch)return;
-  openTool('核对本次重试范围',`<p>可重试 ${scope.ready.length} 项 · 已排队或执行中 ${scope.active} 项 · 需人工处理 ${scope.manual+manual} 项</p><p>确认后提交以上可重试的任务。</p><p id="retryScopeStatus" role="status"></p>`,
-   '<button type="button" onclick="toolDialog.close()">取消</button>'+(scope.ready.length?'<button type="button" class="accent" id="submitRetryScope">确认重试</button>':''));
+  const reasons=Object.entries(scope.reasons||{}).map(([label,ids])=>`<details><summary>${esc(label)} · ${ids.length}</summary>${ids.map(id=>'#'+id).join('、')}</details>`).join('');
+  openTool('核对本次重试范围',`<p>范围 · ${url.endsWith('filter-preview')?(body.reason?'当前原因筛选的所有页':'所有页中的可重试任务'):esc(range)} · ${esc(scrapeFailureNames[body.reason??managerRetryFilter]||'所有失败原因')}</p><p>可重试 ${scope.ready.length} 项 · 已排队或执行中 ${scope.active} 项 · 需人工处理 ${scope.manual+extra} 项</p>${reasons}<p>首批最多 ${Math.min(50,scope.ready.length)} 项 · 剩余 ${Math.max(0,scope.ready.length-50)} 项。每批最多 50 条，可在任务历史查看进度。</p><p id="retryScopeStatus" role="status"></p>`,
+   '<button type="button" onclick="toolDialog.close()">取消</button>'+(scope.ready.length?'<button class="accent" id="submitRetryScope">确认重试</button>':''));
   const submit=$('submitRetryScope');if(!submit)return;
   submit.onclick=async()=>{
-   if(submit.disabled||ticket!==managerRouteEpoch)return;
+   if(submit.disabled)return;
    submit.disabled=true;
    try{
-    const result=await api('/api/amane-retry',{job_ids:scope.ready,reviewed:true});
+    await api('/api/scrape-retry-batch',{confirmed:true,job_ids:scope.ready});
+    for(const id of scope.ready)managerRetrySelection.delete(id);
     if(ticket!==managerRouteEpoch)return;
-    if(toolDialog.contains(submit))toolDialog.close();
-    toast(`已提交 ${result.submitted} 条 · 跳过 ${result.skipped} 条 · 待核对 ${result.failures.length} 条`);
-    await completed({...result,ids:scope.ready});
-   }catch(error){if(submit.isConnected)$('retryScopeStatus').textContent=error.message}
+    if(submit.isConnected)toolDialog.close();
+    toast('已建立重试批次，可在任务历史查看');
+    await completed({ids:scope.ready});
+   }catch(error){if(submit.isConnected){$('retryScopeStatus').textContent=error.message;submit.disabled=false}}
   };
- }catch(error){if(ticket===managerRouteEpoch&&error.name!=='AbortError')toast(error.message)}
+ }catch(error){if(ticket===managerRouteEpoch)toast(error.message)}
  finally{managerRetryBusy=false;updateManagerRetryButton()}
 }
-async function previewFilteredScrapeRetry(){
- if(managerRetryBusy||managerTaskFilter!=='failed')return;
- const ticket=managerRouteEpoch,reason=managerRetryFilter;
- const stillHere=()=>ticket===managerRouteEpoch&&reason===managerRetryFilter&&managerTaskFilter==='failed';
- managerRetryBusy=true;updateManagerRetryButton();
- try{
-  const scope=await api('/api/amane-retry-filter-preview',{reason});
-  if(!stillHere())return;
-  const ready=scope.ready;
-  openTool('核对全部可重试项',
-   `<p>${esc(scrapeFailureNames[reason]||'所有失败原因')}：可重试 ${ready.length} 条 · 已排队或执行中 ${scope.active} 条 · 跳过 ${scope.manual} 条</p><p>确认后每批最多提交 50 条。关闭此窗口会停止后续批次，已发送的批次不撤回。</p><p id="filteredRetryStatus" role="status"></p>`,
-   '<button type="button" id="stopFilteredRetry" onclick="toolDialog.close()">取消</button>'+(ready.length?'<button type="button" class="accent" id="confirmFilteredRetry">确认重试</button>':''));
-  const submit=$('confirmFilteredRetry');if(!submit)return;
-  submit.onclick=async()=>{
-   if(managerRetryBusy||submit.disabled||!stillHere())return;
-   const status=$('filteredRetryStatus');
-   const isOpen=()=>stillHere()&&toolDialog.open&&status.isConnected;
-   submit.disabled=true;$('stopFilteredRetry').textContent='停止后续批次';
-   managerRetryBusy=true;updateManagerRetryButton();
-   let sent=0,skipped=0,uncertain=0,processed=0,problem='';
-   try{
-    while(processed<ready.length&&isOpen()){
-     const ids=ready.slice(processed,processed+50);
-     status.textContent=`正在提交第 ${Math.floor(processed/50)+1} 批，已提交 ${sent} 条`;
-     const result=await api('/api/amane-retry',{job_ids:ids,reviewed:true});
-     processed+=ids.length;sent+=result.submitted;skipped+=result.skipped;uncertain+=result.failures.length;
-     ids.forEach(id=>managerRetrySelection.delete(id));
-     if(uncertain){problem='有提交结果待核对，未发送后续批次。';break}
-    }
-   }catch(error){problem=error.name==='AbortError'?'请求已结束，请在任务列表核对这一批。':error.message}
-   finally{
-    const summary=`已提交 ${sent} 条 · 跳过 ${skipped} 条 · 待核对 ${uncertain} 条 · 尚未确认处理 ${ready.length-processed} 条`;
-    if(isOpen()){status.textContent=summary+(problem?'。'+problem:'');$('stopFilteredRetry').textContent='关闭'}
-    else if(stillHere())toast(summary);
-    managerRetryBusy=false;updateManagerRetryButton();
-    if(stillHere())await renderManagerTasks();
+function retryHistory(batches){
+ if(!batches?.length)return '';
+ const states={queued:'排队中',sending:'提交中',review:'待对账',done:'已结束',stopped:'已停止'};
+ return '<section aria-label="重试历史"><h3>最近重试批次</h3>'+batches.map(b=>`<p>${new Date(b.created*1000).toLocaleString()} · ${states[b.state]} · 已提交 ${b.submitted} / ${b.total} · 待对账 ${b.uncertain} · 跳过 ${b.skipped} · 正在提交 ${b.inflight} · 未发送 ${b.total-b.cursor-b.inflight} ${!b.stop&&['queued','sending','review'].includes(b.state)&&b.total>b.cursor+b.inflight?`<button onclick="stopRetryBatch('${esc(b.id)}')">停止未发送</button>`:''}</p>`).join('')+'</section>';
+}
+async function stopRetryBatch(id){try{await api('/api/scrape-retry-stop',{id});await renderManagerTasks()}catch(e){toast(e.message)}}
+async function reconcileJob(id){try{await api('/api/scrape-reconcile',{id});await renderManagerTasks()}catch(e){toast(e.message)}}
+function failureActions(j){
+ const f=j.failure?.kind,actions=[];
+ if(['retryable','not_submitted','rate_limited'].includes(f))actions.push('<button onclick="goManage(\'network\')">检测来源网络</button>');
+ if(!j.remote_id&&f!=='not_submitted')actions.push(`<button onclick="reconcileJob(${j.id})">核对引擎收单</button>`);
+ if(f==='restricted')for(const site of j.failure.sites||[])actions.push(`<button data-site="${esc(site)}" onclick="goManage('sites',{site:this.dataset.site})">${esc(site)} · 站点凭据</button>`);
+ if(['identity_mismatch','not_found'].includes(f))actions.push(`<button data-code="${esc(j.code)}" onclick="openManagerScrapeFile(this.dataset.code,true)">对比作品来源字段</button>`);
+ return actions.join('');
+}
+function updateTaskRows(markup){
+ const root=$('managerTasks'),focused=document.activeElement||document.body,hadFocus=root.contains(focused);
+ const row=focused.closest('tr[data-job]'),key=focused.getAttribute('onclick'),name=focused.getAttribute('name'),input=focused.getAttribute('data-retry-job')!==null;
+ const draft=name?focused.value:null,wrap=root.querySelector('.taskTableScroll'),left=wrap?.scrollLeft||0;
+ const template=document.createElement('template');template.innerHTML=markup;
+ const incoming=template.content,table=incoming.querySelector('.taskTableScroll'),body=wrap?.querySelector('tbody');
+ if(!wrap||!table)root.replaceChildren(incoming);
+ else{
+  // Rows keep their identity while pagination, toolbars and batch receipts change independently.
+  const oldRows=new Map([...body.rows].map(tr=>[tr.dataset.job,tr]));
+  let before=body.firstElementChild;
+  for(const fresh of [...table.querySelector('tbody').rows]){
+   const old=oldRows.get(fresh.dataset.job);
+   if(old?.querySelector('details[open]'))fresh.querySelector('details')?.setAttribute('open','');
+   const live=old||fresh;
+   if(old){
+    oldRows.delete(old.dataset.job);
+    if(!old.isEqualNode(fresh))old.replaceChildren(...fresh.childNodes);
    }
-  };
- }catch(error){if(stillHere()&&error.name!=='AbortError')toast(error.message)}
- finally{managerRetryBusy=false;updateManagerRetryButton()}
+   if(live!==before)body.insertBefore(live,before);
+   before=live.nextElementSibling;
+  }
+  for(const stale of oldRows.values())stale.remove();
+  // The wrapper and focused row stay connected throughout polling.
+  const pager=wrap.nextElementSibling,newPager=table.nextElementSibling;
+  if(pager&&newPager&&!pager.isEqualNode(newPager))pager.replaceWith(newPager.cloneNode(true));
+  const prefix=[...incoming.children].slice(0,[...incoming.children].indexOf(table));
+  const previous=[...root.children].slice(0,[...root.children].indexOf(wrap));
+  while(previous.length>prefix.length)previous.shift().remove();
+  while(prefix.length>previous.length)wrap.parentNode.insertBefore(prefix.shift().cloneNode(true),previous[0]||wrap);
+  previous.forEach((node,i)=>{if(!node.isEqualNode(prefix[i]))node.replaceWith(prefix[i].cloneNode(true))});
+ }
+ root.querySelector('.taskTableScroll').scrollLeft=left;
+ if(hadFocus){
+  const area=row?root.querySelector('tr[data-job="'+row.dataset.job+'"]'):root;
+  let next=area&&[...area.querySelectorAll('button,input,summary')].find(el=>key?el.getAttribute('onclick')===key:name?el.name===name:input?el.hasAttribute('data-retry-job'):el.tagName===focused.tagName);
+  if(name&&next)next.value=draft;
+  if(!next&&row)$('managerTaskStatus').textContent='原任务已离开当前列表，焦点已返回任务状态。';
+  (next||$('managerTaskStatus')).focus({preventScroll:true});
+ }
 }
 async function showTaskCenter(){managerSection="tasks";
- openManager('任务',`<div class="row"><button class="accent" onclick="startRefill(this)">一键补全</button><label style="margin:0;flex-direction:row;align-items:center"><input id="managerAuto" type="checkbox" style="width:auto" onchange="setManagerAuto(this.checked)"> 自动刮削</label><button onclick="syncManagerMetadata()">同步资料与图片</button><button onclick="browseUnidentified()">核对未识别编号</button><button onclick="goManage('ledger')">查看全部后台任务</button><span id="managerTaskStatus" class="muted"></span></div><div class="taskFilters">${[['all','全部'],['queued','排队中'],['running','运行中'],['done','已完成'],['failed','失败'],['images','图片失败']].map(([value,label])=>`<button class="${value===managerTaskFilter?'active':''}" onclick="changeManagerTaskFilter('${value}')">${label}</button>`).join('')}</div>${managerTaskFilter==='failed'?`<div class="row"><label>失败原因<select aria-label="失败原因" onchange="changeManagerRetryFilter(this.value)"><option value="">所有原因</option>${Object.entries(scrapeFailureNames).map(([value,label])=>`<option value="${value}" ${value===managerRetryFilter?'selected':''}>${label}</option>`).join('')}</select></label><button id="managerRetrySelected" type="button" onclick="submitManagerRetry([...managerRetrySelection])" disabled>重试已选 (0)</button><button id="managerRetryFiltered" type="button" onclick="previewFilteredScrapeRetry()">重试全部可重试项</button></div>`:''}<div id="managerTasks" aria-live="polite"></div>`);
+ openManager('任务',`<div class="row taskMaintenance"><button class="accent" onclick="startRefill(this)">一键补全</button><label style="margin:0;flex-direction:row;align-items:center"><input id="managerAuto" type="checkbox" style="width:auto" onchange="setManagerAuto(this.checked)"> 自动刮削</label><button onclick="syncManagerMetadata()">同步资料与图片</button><button onclick="browseUnidentified()">核对未识别编号</button><button onclick="goManage('ledger')">查看全部后台任务</button><span id="managerTaskStatus" tabindex="-1" class="muted"></span></div><div class="taskFilters">${[['all','全部'],['queued','排队中'],['running','运行中'],['done','已完成'],['failed','失败'],['images','图片失败']].map(([value,label])=>`<button class="${value===managerTaskFilter?'active':''}" onclick="changeManagerTaskFilter('${value}')">${label}</button>`).join('')}</div>${managerTaskFilter==='failed'?`<div class="row"><label>失败原因<select aria-label="失败原因" onchange="changeManagerRetryFilter(this.value)"><option value="">所有原因</option>${Object.entries(scrapeFailureNames).map(([value,label])=>`<option value="${value}" ${value===managerRetryFilter?'selected':''}>${label}</option>`).join('')}</select></label><button id="managerRetrySelected" type="button" onclick="submitManagerRetry([...managerRetrySelection])" disabled>重试已选 (0)</button><button id="managerRetryPage" type="button" onclick="showRetryScope('/api/amane-retry-preview',{job_ids:[...$('managerTasks').querySelectorAll('input[data-retry-job]')].map(i=>Number(i.value))},renderManagerTasks,0,'当前筛选的本页')" disabled>重试本页</button><button class="accent" id="managerRetryFiltered" type="button" onclick="previewFilteredScrapeRetry()">重试全部可重试项</button></div>`:''}<div id="managerTasks"></div>`);
+ if(managerTaskFilter==='failed'){
+  const panel=document.createElement('details');panel.className='taskOtherActions';
+  const summary=document.createElement('summary');summary.textContent='其他刮削操作';panel.append(summary,$('managerTasks').parentElement.querySelector('.taskMaintenance'));$('managerTasks').after(panel);
+ }
+
  await renderManagerTasks();
 }
 async function renderManagerTasks(){clearTimeout(managerTaskTimer);
@@ -172,9 +200,13 @@ async function renderManagerTasks(){clearTimeout(managerTaskTimer);
   if(page>pages)return goManage('tasks',{status:managerTaskFilter,reason:managerRetryFilter,offset:(pages-1)*d.limit},{replace:true});
   $('managerAuto').checked=d.auto.enabled;$('managerTaskStatus').textContent=d.auto.message;
   const jobs=d.jobs;
+  if($('managerRetryPage')){
+   const n=jobs.filter(job=>job.can_retry).length;
+   $('managerRetryPage').disabled=n===0;$('managerRetryPage').textContent='重试本页（'+n+'）';
+  }
   for(const job of jobs)if(!job.can_retry)managerRetrySelection.delete(job.id);
   updateManagerRetryButton();
-  $('managerTasks').innerHTML=`<p class="muted">共 ${d.total} 条 · 当前 ${jobs.length} 条 · ${esc(d.status.message||'')}</p>${managerTaskFilter==='failed'?'<div class="row"><button type="button" onclick="selectEligibleRetriesOnPage()" '+(jobs.some(job=>job.can_retry)?'':'disabled')+'>选择本页可重试</button><small class="muted">只选择当前筛选下本页的可重试任务，每批最多 50 条；选择不会提交。</small></div>':''}<div style="overflow:auto"><table class="sourceTable"><thead><tr><th>任务 / 编号</th><th>状态</th><th>更新时间</th><th>操作</th></tr></thead><tbody>${jobs.map(j=>`<tr><td>${managerTaskFilter==='failed'&&j.can_retry?`<input type="checkbox" data-retry-job aria-label="选择任务 ${j.id}" value="${j.id}" ${managerRetrySelection.has(j.id)?'checked':''} onchange="selectManagerRetry(this)"> `:''}<strong>${esc(j.code)}</strong><small>#${j.id} · 引擎任务 ${j.remote_id??'待确认'}</small>${j.error?'<small>'+esc(j.error)+'</small>':''}${j.status==='failed'?`<button data-code="${esc(j.code)}" onclick="openManagerScrapeFile(this.dataset.code)">核对编号</button>`:''}${j.failure?.action?'<small>'+esc(j.failure.action)+'</small>':''}${j.details?'<details><summary>来源结果</summary><small>'+esc(readableReasons(j.details))+'</small></details>':''}</td><td><span class="taskPill ${esc(j.status)}">${statusNames[j.status]||esc(j.status)}</span>${j.status==='failed'?'<small>'+esc(scrapeFailureNames[j.failure?.kind]||scrapeFailureNames[j.retry_kind||'needs_review'])+'</small>':''}${j.image_failures?`<small>${j.image_failures} 张图片下载失败</small>${j.artwork_failures.map(item=>`<button onclick="retryManagerArtwork(${item.id},this)">仅重试图片 · #${item.id} (${item.count})</button>`).join('')}`:''}</td><td>${j.updated?new Date(j.updated*1000).toLocaleString():'—'}</td><td>${['queued','running'].includes(j.status)?`<button onclick="cancelManagerTask(${j.id})">取消</button>`:['submitting','cancelling'].includes(j.status)?'<small>等待当前操作</small>' :j.status==='failed'?(j.can_retry?`<button onclick="submitManagerRetry([${j.id}])">重试</button>`:'<small>请核对任务状态或来源</small>'):`<button data-code="${esc(j.code)}" onclick="retryManagerTask(this.dataset.code)">重新刮削</button>`}</td></tr>`).join('')}</tbody></table></div><div class="row pager"><button ${page<=1?'disabled':''} onclick="goManagerTaskPage(${page-1})">上一页</button><span>第 ${page} / ${pages} 页</span><button ${page>=pages?'disabled':''} onclick="goManagerTaskPage(${page+1})">下一页</button><form onsubmit="event.preventDefault();goManagerTaskPage(this.elements.destination.value)"><label>跳至 <input name="destination" type="number" min="1" max="${pages}" value="${page}" aria-label="跳转任务页码"></label><button>跳转</button></form></div>`;
+  updateTaskRows(`${retryHistory(d.batches)}<p class="muted">共 ${d.total} 条 · 当前 ${jobs.length} 条 · ${esc(d.status.message||'')}</p>${managerTaskFilter==='failed'?'<div class="row"><button type="button" onclick="selectEligibleRetriesOnPage()" '+(jobs.some(job=>job.can_retry)?'':'disabled')+'>选择本页可重试</button><small class="muted">只选择当前筛选下本页的可重试任务，每批最多 50 条；选择不会提交。</small></div>':''}<div class="taskTableScroll" style="overflow:auto"><table class="sourceTable"><thead><tr><th>任务 / 编号</th><th>状态</th><th>更新时间</th><th>操作</th></tr></thead><tbody>${jobs.map(j=>`<tr data-job="${j.id}"><td>${managerTaskFilter==='failed'&&j.can_retry?`<input type="checkbox" data-retry-job aria-label="选择任务 ${j.id}" value="${j.id}" ${managerRetrySelection.has(j.id)?'checked':''} onchange="selectManagerRetry(this)"> `:''}<strong>${esc(j.code)}</strong><small>#${j.id} · 引擎任务 ${j.remote_id??'待确认'}</small>${j.error?'<small>'+esc(j.error)+'</small>':''}${j.status==='failed'?`<button data-code="${esc(j.code)}" onclick="openManagerScrapeFile(this.dataset.code)">核对编号</button>`:''}${j.failure?failureActions(j):''}${j.failure?.action?'<small>'+esc(j.failure.action)+'</small>':''}${j.details?'<details><summary>来源结果</summary><small>'+esc(readableReasons(j.details))+'</small></details>':''}</td><td><span class="taskPill ${esc(j.status)}">${statusNames[j.status]||esc(j.status)}</span>${j.status==='failed'?'<small>'+esc(scrapeFailureNames[j.failure?.kind]||scrapeFailureNames[j.retry_kind||'needs_review'])+'</small>':''}${j.status==='done'?'<small>'+({awaiting_sync:'已处理，等待同步文字资料',partial:'文字资料部分匹配'}[j.completeness]||(j.text_synced?'文字已匹配':'引擎已结束'))+'</small><small>'+esc(j.artwork_status||'')+'</small>':''}${j.image_failures?`<small>${j.image_failures} 张图片下载失败</small>${j.artwork_failures.map(item=>`<button onclick="retryManagerArtwork(${item.id},this)">仅重试图片 · #${item.id} (${item.count})</button>`).join('')}`:''}</td><td>${j.updated?new Date(j.updated*1000).toLocaleString():'—'}</td><td>${['queued','running'].includes(j.status)?`<button onclick="cancelManagerTask(${j.id})">取消</button>`:['submitting','cancelling'].includes(j.status)?'<small>等待当前操作</small>' :j.status==='failed'?(j.can_retry?`<button onclick="submitManagerRetry([${j.id}])">重试</button>`:'<small>请核对任务状态或来源</small>'):`<button data-code="${esc(j.code)}" onclick="retryManagerTask(this.dataset.code)">重新刮削</button>`}</td></tr>`).join('')}</tbody></table></div><div class="row pager"><button ${page<=1?'disabled':''} onclick="goManagerTaskPage(${page-1})">上一页</button><span>第 ${page} / ${pages} 页</span><button ${page>=pages?'disabled':''} onclick="goManagerTaskPage(${page+1})">下一页</button><form onsubmit="event.preventDefault();goManagerTaskPage(this.elements.destination.value)"><label>跳至 <input name="destination" type="number" min="1" max="${pages}" value="${page}" aria-label="跳转任务页码"></label><button>跳转</button></form></div>`);
   managerTaskTimer=setTimeout(renderManagerTasks,3000);
  }catch(e){if(e.name==='AbortError'||ticket!==managerRouteEpoch||request!==managerTaskRequest)return;if($('managerTasks'))$('managerTasks').textContent=e.message;}
 }
@@ -190,11 +222,13 @@ async function retryManagerArtwork(id,button){
  }catch(error){if(ticket===managerRouteEpoch&&error.name!=='AbortError')toast(error.message)}
  finally{button.disabled=false}
 }
-async function openManagerScrapeFile(code){
+async function openManagerScrapeFile(code,compare=false){
  const ticket=managerRouteEpoch;
  try{
   const video=await managerGet('/api/library/lookup?code='+encodeURIComponent(code));
-  if(ticket===managerRouteEpoch&&await openVideo(video.id,true))$('filmEditor').open=true;
+  if(ticket===managerRouteEpoch&&await openVideo(video.id,true)){
+   $('filmEditor').open=true;if(compare)await showFieldDiff();
+  }
  }catch(error){if(ticket===managerRouteEpoch&&error.name!=='AbortError')toast(error.message)}
 }
 async function retryManagerTask(code){try{const video=await managerGet('/api/library/lookup?code='+encodeURIComponent(code));await api('/api/amane-submit',{ids:[video.id]});await renderManagerTasks()}catch(e){if(e.name==='AbortError')return;toast(e.message)}}
@@ -243,7 +277,7 @@ async function showMediaLibraries(){managerSection="libraries";
 }
 function editMediaLibrary(index){
  const item=index<0?{name:'',path:'',automation:'scrape',exclude_patterns:[],min_size:0,settle_seconds:30}:managedLibraries[index];
- openManager(index<0?'添加媒体库':'配置媒体库',`<label>名称<input id="mlName" value="${esc(item.name)}"></label><label>服务端目录<input id="mlPath" value="${esc(item.path)}" ${index>=0?'readonly':''}></label>${index<0?'<button onclick="pickMediaLibrary()">选择目录</button>':''}<label>自动化<select id="mlAutomation">${[['off','关闭'],['monitor','仅扫描'],['scrape','扫描并刮削']].map(([value,label])=>`<option value="${value}" ${item.automation===value?'selected':''}>${label}</option>`).join('')}</select></label><label>排除规则（每行一条相对路径通配符）<textarea id="mlExclude">${esc(item.exclude_patterns.join('\n'))}</textarea></label><p class="muted">例如 sample*、*/sample/*；规则只影响扫描和自动刮削，不删除已存在的索引。</p><div class="fields"><label>最小视频大小（MiB）<input id="mlMinSize" type="number" min="0" step="any" value="${item.min_size/1048576}"></label><label>距最后修改的等待时间（秒）<input id="mlSettle" type="number" min="0" max="86400" value="${item.settle_seconds}"></label></div><p class="muted">等待时间降低正在拷贝的文件被提前处理的概率。自动化关闭不影响手动扫描和刮削。</p>`,`<button onclick="showMediaLibraries()">返回</button><button class="accent" onclick="saveMediaLibrary()">保存</button>`);
+ openManager(index<0?'添加媒体库':'配置媒体库',`<label>名称<input id="mlName" value="${esc(item.name)}"></label><label>${index>=0?'已登记目录（只读）':'服务端目录'}<input id="mlPath" value="${esc(item.path)}" ${index>=0?'readonly':''}></label>${index<0?'<button onclick="pickMediaLibrary()">选择目录</button>':''}<label>自动化<select id="mlAutomation">${[['off','关闭'],['monitor','仅扫描'],['scrape','扫描并刮削']].map(([value,label])=>`<option value="${value}" ${item.automation===value?'selected':''}>${label}</option>`).join('')}</select></label><p class="muted">扫描与刮削只更新片库资料，原文件保持原位。</p><details class="mediaLibraryOptions"><summary>高级扫描选项</summary><label>排除规则（每行一条相对路径通配符）<textarea id="mlExclude">${esc(item.exclude_patterns.join('\n'))}</textarea></label><p class="muted">例如 sample*、*/sample/*；规则只影响扫描和自动刮削，不删除已存在的索引。</p><div class="fields"><label>最小视频大小（MiB）<input id="mlMinSize" type="number" min="0" step="any" value="${item.min_size/1048576}"></label><label>距最后修改的等待时间（秒）<input id="mlSettle" type="number" min="0" max="86400" value="${item.settle_seconds}"></label></div><p class="muted">等待时间降低正在拷贝的文件被提前处理的概率。自动化关闭不影响手动扫描和刮削。</p></details>`,`<button onclick="showMediaLibraries()">返回</button><button class="accent" onclick="saveMediaLibrary()">保存</button>`);
 }
 function pickMediaLibrary(){
  const epoch=managerRouteEpoch;

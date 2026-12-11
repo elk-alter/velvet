@@ -12,8 +12,13 @@ class MovieDetailClientTests(unittest.TestCase):
         source=(WEB / 'movie_detail_view.js')
         script=r'''
 const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
-const nodes={};const node=()=>({innerHTML:'',classList:{add(){}},setAttribute(){},querySelectorAll(){return []}});
-const context={window:{},detail:{open:true,addEventListener(){},querySelector:()=>({hidden:false})},$:id=>nodes[id]||(nodes[id]=node()),esc:String,AbortController};
+const nodes={};
+function node(){
+ const classes=new Set();
+ return {innerHTML:'',classList:{add:name=>classes.add(name),toggle:(name,enabled)=>enabled?classes.add(name):classes.delete(name),contains:name=>classes.has(name)},addEventListener(){},setAttribute(){},querySelectorAll(){return []}};
+}
+const context={window:{},detail:{open:true,addEventListener(){},querySelector:()=>nodes.tools},$:id=>nodes[id]||(nodes[id]=node()),esc:String,AbortController};
+nodes.tools=node();
 vm.createContext(context);vm.runInContext(fs.readFileSync(SOURCE,'utf8'),context);
 const view=context.window.MovieDetailView,parts=Array.from({length:20},(_,i)=>({id:i+1}));
 const data={movie_key:'work',default_version_key:'preferred',default_version:{version_key:'preferred',resume_id:60},selected:{id:50},next:{id:51},active_version:{version_key:'active',resume_id:50},total_files:10000,edit_file_count:10000,

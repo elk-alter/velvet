@@ -66,7 +66,7 @@ class ViewerCatalog:
                 'tags': json.loads(row['tags'] or '[]'), 'actors': json.loads(row['actors'] or '[]'),
                 'resolution': row['resolution_label'] or '', 'duration': row['duration'] or 0,
                 'part': row['part_no'], 'missing': bool(row['missing']),
-                'poster': f"/thumb/{row['id']}-poster.jpg"}
+                'poster': f"/thumb/{row['id']}-cover.jpg"}
 
     def listing(self, roots, query, offset):
         self.browse.refresh()

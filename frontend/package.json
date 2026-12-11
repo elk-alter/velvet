@@ -1,0 +1,33 @@
+{
+  "name": "velvet-frontend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node prepare-glass.mjs && tsc --noEmit && node build.mjs",
+    "benchmark": "node benchmark.mjs",
+    "bundle": "node bundle.mjs",
+    "test:offline": "node test-offline.mjs",
+    "preview": "python ../scripts/preview_frontend.py",
+    "test": "node test.mjs",
+    "test:maintenance": "node test.mjs --maintenance",
+    "test:retry": "node test.mjs --large-retry"
+  },
+  "dependencies": {
+    "@heroui/react": "3.2.9",
+    "@heroui/styles": "3.2.9",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "react-router-dom": "7.18.0",
+    "@ui-sdk/core": "0.1.0-beta.13",
+    "@ui-sdk/react": "0.1.0-beta.13"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "tailwindcss": "4.3.3",
+    "@tailwindcss/cli": "4.3.3",
+    "typescript": "5.9.3",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "playwright-core": "1.57.0"
+  }
+}

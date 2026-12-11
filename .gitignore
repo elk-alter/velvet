@@ -18,6 +18,7 @@
 *.wmv
 *.m4v
 *.ts
+!/scripts/glass-controls/components/liquid-glass/*.ts
 *.zip
 *.exe
 *.dll

@@ -155,3 +155,7 @@ NULL兼容修复将窗口中的missing/watched/position及聚合中的height/siz
 第三十三批新增storage_root_proofs(device_id TEXT PRIMARY KEY,identity TEXT,file_id TEXT,root TEXT,recorded REAL)。file_id是目录st_ino字符串，配合卷身份使用，有文件系统及删除重用边界；不替代文件SHA或稳定资产UUID。旧库只建空表，重复ensure不伪造历史证明，旧登记重连须人工核对；主库/完整SQLite备份自然包含新表。storage_devices六列保持，登记/重连事务同步证据，新位置保留旧ID/快照，不迁移或覆盖用户媒体。
 
 设备状态、盘点、规划、准备和物理详情复用目录身份规则；盘点途中卷/根改变令新快照interrupted，不替换最后完成/部分快照。重连digest含当前登记/证明/候选身份及最新盘点状态。没有改写已批准payload、media_locations或videos.path；已有任务的有效挂载路径恢复仍是未完P0，见[ADR0012](../adr/0012-recorded-directory-proof-and-reconnection.md)。
+
+### Beta.10.1 刮削批次
+
+scrape_retry_batches 以固定任务号范围的摘要去重。服务先提交事务记录分块占用，再发送，每批最多 50 条。回执事务累计已提交、跳过和待对账数。重启将未收回执的在途分块移入待对账，恢复备份挂起旧的未完成批次。/api/scrape-retry-batch 需要 confirmed 和固定 job_ids，/api/scrape-retry-stop 只停止未发送的部分。任务分页接口返回最近 20 批。

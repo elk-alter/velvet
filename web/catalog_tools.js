@@ -67,7 +67,7 @@ window.CatalogTools=(()=>{
   personPreview=null;actorSelection=new Set();actorOffset=0;
   renderManagerShell('演员身份',`<section class="settingsSection">
     <label>操作<select id="catalogActorMode" onchange="CatalogTools.resetPeople()"><option value="merge">合并别名</option><option value="split">拆分同名演员</option></select></label>
-    <label>来源演员<input id="catalogActorSource" list="catalogActorNames" oninput="CatalogTools.resetPeople()"></label>
+    <label>来源演员<input id="catalogActorSource" value="${quote(managerNavigationState.params.source||'')}" list="catalogActorNames" oninput="CatalogTools.resetPeople()"></label>
     <label>目标身份<input id="catalogActorTarget" list="catalogActorNames" oninput="CatalogTools.resetPeople()"></label>
     <datalist id="catalogActorNames">${library.actors.map(person=>`<option value="${quote(person.name)}"></option>`).join('')}</datalist>
     <p>合并时选择已有主名称。拆分时填写不同的显示名，再勾选属于该身份的文件。</p>
@@ -91,8 +91,8 @@ window.CatalogTools=(()=>{
    if(epoch!==managerRouteEpoch||JSON.stringify(values)!==JSON.stringify(peopleValues()))return;
    const source=result.profiles[result.source],target=result.profiles[result.target];
    const profiles=Object.entries(result.profiles).map(([name,value])=>`<li>${value.portrait?`<img class="catalogPortrait" src="${quote(value.portrait)}" alt="">`:''}<strong>${quote(name)}</strong> · ${value.files} 个文件 · ${value.rating} 星${value.favorite?' · 已收藏':''}</li>`).join('');
-   const samples=result.samples.map(row=>`<li>${values.mode==='split'?`<label><input type="checkbox" value="${row.id}" ${actorSelection.has(row.id)?'checked':''} onchange="CatalogTools.chooseActorFile(this)">${quote(row.title)} · #${row.id}</label>`:`<span>${quote(row.title)}</span>`}</li>`).join('');
-   const confirm=result.selected?`<p>涉及 ${result.selected} 个文件。请选择目标身份的偏好。</p>
+   const samples=result.samples.map(row=>`<li>${values.mode==='split'?`<label><input type="checkbox" value="${row.id}" ${actorSelection.has(row.id)?'checked':''} onchange="CatalogTools.chooseActorFile(this)">${quote(row.title)} · #${row.id}</label>`:`<span>${quote(row.title)} · #${row.id}</span>`}</li>`).join('');
+   const confirm=result.selected?`<p>涉及 ${result.movies} 部作品、${result.selected} 个文件。请选择目标身份的偏好。</p>
     <label>目标评分<select id="catalogActorRating">${[0,1,2,3,4,5].map(n=>`<option value="${n}" ${n===(target.saved?target.rating:source.rating)?'selected':''}>${n} 星</option>`).join('')}</select></label>
     <label><input id="catalogActorFavorite" type="checkbox" ${source.favorite||target.favorite?'checked':''}> 收藏目标身份</label>
     <button class="accent" onclick="CatalogTools.applyPeople(this)">确认${values.mode==='merge'?'合并':'拆分'}</button>`:'<p>选择文件后再次预览，才能确认拆分。</p>';
@@ -100,7 +100,7 @@ window.CatalogTools=(()=>{
    const paging=`<div class="row"><button ${actorOffset?'':'disabled'} onclick="CatalogTools.previewPeople(this,${actorOffset-25})">上一页</button>
     <span>${actorOffset+1}–${actorOffset+result.samples.length} / ${result.total}</span>
     <button ${actorOffset+25<result.total?'':'disabled'} onclick="CatalogTools.previewPeople(this,${actorOffset+25})">下一页</button></div>`;
-   $('catalogActorPreview').innerHTML=`<ul>${profiles}</ul><details ${values.mode==='split'?'open':''}><summary>来源文件 · ${result.total} 项</summary>
+   $('catalogActorPreview').innerHTML=`<h3>${quote(result.source)} → ${quote(result.target)}</h3><p>核对编号 · ${quote(result.digest.slice(0,12))}</p><ul>${profiles}</ul><details ${values.mode==='split'?'open':''}><summary>来源文件 · ${result.total} 项</summary>
     <ul class="catalogActorSamples">${samples}</ul>${paging}</details><div id="catalogActorConfirm">${confirm}</div>`;
    personPreview={values,result};
   }catch(error){if(epoch===managerRouteEpoch)toast(error.message)}

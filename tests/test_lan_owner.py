@@ -83,6 +83,49 @@ class LanOwnerTests(unittest.TestCase):
             self.assertIn(flag, cookie)
         return {'Cookie': cookie.split(';', 1)[0]}
 
+    def test_staged_frontend_session_routes_and_scope(self):
+        folder = self.root / 'shared'
+        folder.mkdir()
+        root = self.app.LIBRARIES.save({'path': str(folder), 'automation': 'off'})
+        guest = {'username': 'guest', 'password': 'view-only-test'}
+        self.assertEqual(self.control({'action': 'stop'})[0], 200)
+        self.assertEqual(self.control({**self.configuration, 'viewer': {**guest, 'roots': [root]}})[0], 200)
+        web = self.root / 'web'
+        bundle = web / 'candidate'
+        (bundle / 'assets').mkdir(parents=True)
+        html = b'<html lang="zh-CN"><body>app</body></html>'
+        (bundle / 'index.html').write_bytes(html)
+        (bundle / 'assets/main.js').write_bytes(b'// bundle')
+        (bundle / 'assets/secret.json').write_bytes(b'{}')
+        with patch.object(self.app, 'WEB', web):
+            self.assertEqual(self.request('/', remote=False)[2], html)
+            self.assertEqual(self.request('/app/library', remote=False)[2], html)
+            self.assertEqual(self.request('/app/login', headers={'Host': 'wrong'})[0], 403)
+            self.assertIn(b'data-access="login"', self.request('/app/film/1')[2])
+            self.assertEqual(self.request('/assets/main.js')[2], b'// bundle')
+            for path in ('/assets/secret.json', '/assets/../index.html', '/assets/%2e%2e/main.js'):
+                self.assertEqual(self.request(path)[0], 404)
+            self.assertEqual(self.request('/api/lan/whoami')[0], 401)
+            self.assertEqual(self.request('/api/library/suggestions?q=a')[0], 401)
+            user = self.sign_in()
+            viewer = self.sign_in(guest)
+            for cookie, role, path in [(user, 'owner', '/app/library'), (viewer, 'viewer', '/app/shared')]:
+                status, headers, page = self.request(path, headers=cookie)
+                self.assertEqual(status, 200)
+                self.assertIn('no-store', headers['Cache-Control'])
+                identity = json.loads(self.request('/api/lan/whoami', headers=cookie)[2])
+                self.assertEqual(identity['role'], role)
+                self.assertIn(f'data-access="{role}" data-session="{identity["session"]}"'.encode(), page)
+                self.assertNotIn(cookie['Cookie'].split('=', 1)[1].encode(), page)
+            self.assertEqual(self.request('/app/manage', headers=viewer)[1]['Location'], '/app/shared')
+            self.assertEqual(self.request('/app/shared', headers=user)[1]['Location'], '/app/library')
+            for path in ('/api/context', '/api/library/suggestions?q=a', '/api/settings'):
+                self.assertEqual(self.request(path, headers=viewer)[0], 404)
+            self.assertEqual(self.request('/api/library/suggestions?q=a', headers=user)[0], 200)
+            self.assertEqual(self.request('/api/lan/logout', '', headers=viewer)[0], 303)
+            self.assertEqual(self.request('/api/lan/whoami', headers=viewer)[0], 401)
+            self.assertEqual(self.request('/api/lan/whoami', headers=user)[0], 200)
+
     def test_remembered_owner_pin_and_revocation(self):
         from velvet.lan_runtime import OwnerSessions, REMEMBER_SECONDS, SESSION_SECONDS
         from unittest.mock import patch

@@ -64,6 +64,7 @@ quality支持no_cover以及needs_update（或update）、watermark/damaged/repla
 - GET /api/library/facets?kind=tags/actors/studio&q=...：最多100项名称与作品数，供可输入筛选建议。
 - GET /api/library/lookup?code=...：精确编号的可见本地ID，供未加载作品的任务重试，不靠当前页搜索。
 - GET /api/library/relationship-options?q=...：最多100作品/100版本候选，供按需关系编辑；名称歧义不能静默选第一项。
+- `POST /api/library/selection-favorite` 接受已预览的 `snapshot`、`keys`、整数 `value`（1 加入、0 取消）与 `confirmed: true`。在同一写事务复查查询和卡片归属，按命中作品修改所有可见版本的收藏状态，返回 `movies` 与 `favorite`。合集只影响冻结条件下命中的作品。快照过期或范围变化后须重新查询，不能自动用新快照重试。不会修改原文件。
 - POST /api/library/selection：snapshot、keys（1–500个唯一卡片键）、offset、limit≤100；返回固定成员分页、total（作品）、files（命中版本文件）、bytes及eligible（有编号的作品）。越界卡片400，过期/源变化409。合集只展开冻结查询中的命中作品。它只解析范围，不执行文件或刮削。
 - GET /api/library/random?snapshot=...：从有效查询命中作品随机返回一个播放ID。
 
@@ -95,7 +96,7 @@ next是当前版本中紧邻的下一可见分段{id,missing}或null，不依赖
 
 ## alpha.10 目录治理
 
-- `GET /api/tag-rules` 返回 `aliases`、`rules`、`can_undo`。向 `/api/catalog-tags/preview` 提交别名映射和规则数组，返回归一化规则、影响文件数、样例及 `digest`。保存到 `/api/catalog-tags/apply` 并带回原候选与摘要。撤销通过 `undo-preview` 获取摘要后提交至 `undo`。摘要与当前规则和影响数据不匹配时返回 400。
+- `GET /api/tag-rules` 返回 `aliases`、`rules`、`can_undo`。向 `/api/catalog-tags/preview` 提交别名映射和规则数组，返回归一化规则、影响文件数、去重作品数 `movies`、样例及 `digest`。保存到 `/api/catalog-tags/apply` 并带回原候选与摘要。撤销通过 `undo-preview` 获取摘要后提交至 `undo`。摘要与当前规则和影响数据不匹配时返回 400。
 - `GET /api/actor-governance` 返回别名和撤销状态。向 `/api/actor-governance/preview` 提交 `mode`（`merge` 或 `split`）、`source`、`target`，拆分另提交所选文件 `ids`（最多 100）。预览可分页，每页 25 个文件。向 `apply` 附摘要、0–5 的整数 `rating` 与布尔 `favorite`，撤销提交至 `undo`。目标偏好在变更后被编辑时返回 400。别名指向单一主身份，已有别名的主身份保留现有关系，避免链式合并。
 - `POST /api/library/collection-cover` 接受合集 `collection` 及当前可见成员的 `video_id`，传 `null` 恢复自动封面。查询中的合集卡片与 `collection_info` 带 `custom_cover`。详情文件带 `catalog_actors`、`catalog_tags`，原值继续供编辑、对账使用。
 - POST 沿用现有认证和变更令牌。持久状态与撤销保存于 `app_state`，应用变更后失效查询投影。浏览器预设和隐私选项使用同一来源的本地存储。
@@ -117,3 +118,15 @@ next是当前版本中紧邻的下一可见分段{id,missing}或null，不依赖
 - `POST /api/scrape/recommended` 恢复推荐来源和按编号选源策略。
 - `GET /api/identification/{id}` 保留文件名、目录、NFO、当前值及锁定标志，另返回 `conflict` 和可供选择的 `alternatives`。应用候选仍须通过既有编辑接口保存。
 - `GET /api/scrape-sites` 返回配置状态。`POST /api/scrape-sites/login` 接受 `source: "javdb"` 及可选 `disable: true`，仅供 Windows 本机管理入口调用。常规站点参数沿用 `POST /api/scrape-sites`，敏感字段仅写入。
+
+## 独立候选的媒体库管理
+
+- `GET /api/libraries` 同时返回媒体库 `items`、目录合集规则 `rules` 和排除清单 `excluded`。匹配计数与文件列表的 matched / pending 按片库资料来源计算，已匹配包括 NFO、在线资料和现有 Amane 记录。
+- `POST /api/libraries` 新增可选 `create: true`。新建时若目录已存在，服务端拒绝覆盖该库的设置。配置既有库仍按原方式提交。
+- `GET /api/storage/directories` 的 `native` 表示是否提供本机 Windows 选择器。隔离预览只接受临时合成目录。目录显示规则和排除均先预览，再带摘要写入。导入扫描不移动原文件。
+
+### 独立前端的只读摘要
+
+- `GET /api/settings` 仅返回扫描间隔 `interval`，单位秒。保存通过 `POST /api/settings` 传同名字段，范围 30–86400。
+- `GET /api/source-catalog` 增加 order、priorities、recommended、automatic、proxy_enabled。仅返回来源标识及启用状态，代理具体地址与站点凭据不进入目录。修复预览的 locked_files 与 missing_files 反映被跳过的文件。
+- HTTPS 合成候选专用 `GET /api/lan/whoami` 返回角色和不可用作登录凭证的会话比对值。此路径与 `/fixture` 仅用于隔离验证，正式接入需要部署独立的会话引导接口。
