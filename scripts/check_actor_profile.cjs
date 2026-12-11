@@ -9,7 +9,9 @@ const {chromium} = require('playwright');
     await page.goto('http://127.0.0.1:' + process.env.VELVET_TEST_PORT);
     await page.locator('#grid .movieCard').first().waitFor();
     const search = async (name) => {
-      await page.locator('[data-mode="actors"]').first().click();
+      await (page.viewportSize().width <= 750
+        ? page.locator('nav.atlasTabs').getByRole('button', {name:'演员',exact:true})
+        : page.locator('aside [data-mode="actors"]')).click();
       await page.locator('#actorSearch').fill(name);
       await page.locator('#actorsGrid .actorName').first().waitFor();
     };

@@ -12,11 +12,13 @@ const {chromium} = require('playwright');
   page.setDefaultTimeout(10000);
   async function openDiscovery(){
    const button=page.getByRole('button',{name:'关注与新作',exact:true});
-   if(!await button.isVisible())await page.getByRole('button',{name:'菜单',exact:true}).click();
+   if(!await button.isVisible())await page.getByRole('button',{name:'切换侧栏',exact:true}).click();
    await button.click();
   }
   await page.goto(base);
-  await page.locator('[data-mode=actors]').first().click();
+  await (page.viewportSize().width <= 750
+        ? page.locator('nav.atlasTabs').getByRole('button', {name:'演员',exact:true})
+        : page.locator('aside [data-mode="actors"]')).click();
   await page.getByRole('button',{name:'Sample Actor',exact:true}).click();
   await page.getByRole('button',{name:'关注演员',exact:true}).click();
   await page.getByRole('button',{name:'已关注演员',exact:true}).waitFor();

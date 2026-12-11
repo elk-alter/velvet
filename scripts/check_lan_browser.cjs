@@ -203,7 +203,9 @@ const {chromium} = require('playwright');
     assert.equal(await page.locator('#player track').count(),1);
     await page.locator('#viewerAppearance').click();
     await page.locator('#appearanceDialog').getByLabel('液态玻璃',{exact:true}).check();
-    await page.locator('#appearanceDialog').getByRole('button',{name:/完成|关闭外观设置/}).first().click();
+    // Switching themes replaces the classic close control with the glass footer.
+    await page.locator('html[data-material="glass"] #appearanceDialog').getByRole('button',{name:'完成',exact:true}).click();
+    await page.locator('#appearanceDialog').waitFor({state:'hidden'});
     const glassPlayer=page.locator('.playbackStage:modal');
     await glassPlayer.waitFor();
     await page.evaluate(()=>{window.viewerTestVideo=document.querySelector('#player video');window.viewerTestVideo.pause()});
@@ -216,7 +218,13 @@ const {chromium} = require('playwright');
     await page.getByRole('button',{name:'返回片库'}).click();
     await page.locator('#items .card').waitFor();
     assert.equal(await page.locator('#player video').count(),0);
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth),390);
+    // A Windows scrollbar consumes part of the 390 CSS pixel viewport.
+    const viewport = await page.evaluate(() => ({
+      outer: innerWidth, available: document.documentElement.clientWidth,
+      content: document.documentElement.scrollWidth
+    }));
+    assert.equal(viewport.outer,390);
+    assert.ok(viewport.content > 0 && viewport.content <= viewport.available, JSON.stringify(viewport));
     await page.getByRole('searchbox').fill('Legacy');
     await page.getByRole('button',{name:'搜索',exact:true}).click();
     await page.locator('#items .card').filter({hasText:'Legacy video'}).click();
